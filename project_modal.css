@@ -1,4 +1,4 @@
-/* Scoped to the Projects wizard; Poppins is inherited from projects.php. */
+
 .db-modal{position:fixed;inset:0;margin:auto;width:min(690px,calc(100% - 32px));max-height:92vh;overflow:auto;padding:28px;border:0;border-radius:14px;background:#fff;color:#202c3d;font:inherit;box-shadow:0 12px 40px #0002}
 .db-modal::backdrop{background:#000b}.db-modal .db-header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:24px}.db-header h2{font-size:25px;font-weight:500}.db-header button{border:0;background:none;font-size:25px;color:#666;cursor:pointer}.db-modal h3{font-size:16px;font-weight:500;margin-bottom:12px}.db-modal button,.db-modal input,.db-modal select,.db-modal textarea{font-family:inherit}.db-modal button{cursor:pointer}.db-modal button:disabled{opacity:.5;cursor:not-allowed}
 .db-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px 18px}.db-full{grid-column:1/-1}.db-field{display:flex;flex-direction:column;gap:6px;min-width:0;font-size:12px}.db-field label{font-size:12px}.db-input{width:100%;min-width:0;border:1px solid #dedede;border-radius:8px;padding:7px 10px;background:white;color:#202c3d;font-size:12px;min-height:34px}.db-input:focus{outline:2px solid #91d3d1;outline-offset:1px}.db-input::placeholder{color:#aaa}.db-modal textarea{resize:vertical;min-height:62px}.db-optional{font-size:11px;color:#999;font-style:italic}.db-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:25px}.db-outline,.db-next,.db-save{border:1px solid #dedede;border-radius:8px;padding:8px 18px;font-size:12px;background:#fff;color:#202c3d}.db-next{background:#91d3d1;border-color:#91d3d1}.db-save{background:#122b49;border-color:#122b49;color:#fff}.db-modal hr{border:0;border-top:1px solid #dedede;margin:20px 0}.db-list{display:grid;gap:8px}.db-choice{display:flex;align-items:flex-start;gap:9px;font-size:12px;line-height:1.5;cursor:pointer}.db-modal input[type=checkbox]{appearance:none;width:19px;height:19px;flex:0 0 19px;border:1px solid #d9d9d9;border-radius:5px;background:#fff;display:inline-grid;place-content:center;cursor:pointer}.db-modal input[type=checkbox]:checked{background:#91d3d1;border-color:#91d3d1}.db-modal input[type=checkbox]:checked::after{content:"";width:5px;height:9px;border:solid #122b49;border-width:0 2px 2px 0;transform:rotate(45deg)}.db-modal input[type=radio]{width:18px;height:18px;flex:0 0 18px;accent-color:#91d3d1}.db-modal :focus-visible{outline:2px solid #122b49;outline-offset:2px}
@@ -84,7 +84,8 @@
 #dbProjectModal #dbBody .db-field label { font-size: 12px !important; line-height: 1.5 !important; }
 #dbProjectModal #dbBody .db-contract-amount { margin: 12px 0 !important; }
 #dbProjectModal #dbBody .db-contract-amount strong { font-weight: 700 !important; }
-/* Contract terms use their own style, not the rental terms style. */
+
+/* Contract terms style */
 #dbTerms.db-contract-terms-dialog { width: min(620px, calc(100% - 32px)); padding: 26px; }
 #dbTerms.db-contract-terms-dialog .db-header { margin-bottom: 18px; }
 #dbTerms.db-contract-terms-dialog #dbTermsTitle { font-size: 25px !important; font-weight: 500 !important; color: #202c3d; text-align: left; }
@@ -99,4 +100,13 @@
 #dbTerms #dbContractTerms em { font-style: italic !important; }
 @media(max-width: 380px) {
     #dbProjectModal #dbBody .db-contract-choice { grid-template-columns: minmax(75px, 1fr) minmax(0, 1.7fr) !important; gap: 6px !important; }
+}
+
+#dbProjectModal #dbBody .db-grid:has(+ .db-contract-amount) > div,
+#dbProjectModal #dbBody .db-grid:has(+ .db-contract-amount) > div > strong {
+    font-size: 12px !important;
+    line-height: 1.5 !important;
+}
+#dbProjectModal #dbBody .db-grid:has(+ .db-contract-amount) > div > strong {
+    font-weight: 700 !important;
 }
