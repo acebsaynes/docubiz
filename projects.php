@@ -77,7 +77,7 @@ $projects = [];
 $stmt = $conn->prepare(
     "SELECT id, user_id, project_name, client_name, description, start_date,
             due_date, status, project_type, event_type, location, progress,
-            guest_count, event_time
+            guest_count, event_time, EXISTS (SELECT 1 FROM projects linked_contract WHERE linked_contract.source_quotation_id=projects.id) AS has_contract
      FROM projects
      ORDER BY CASE WHEN project_type='Rental Quotation' THEN COALESCE(start_date,due_date) ELSE COALESCE(due_date,start_date) END DESC, id DESC"
 );
@@ -93,7 +93,7 @@ if ($stmt) {
     $stmt->close();
 }
 
-$totalProjects = count($projects);
+$totalProjects = count(array_filter($projects, fn($project)=>empty($project['has_contract'])));
 
 $ongoingProjects = 0;
 
@@ -103,6 +103,7 @@ $completedProjects = 0;
 
 foreach ($projects as $project) {
 
+          if (!empty($project['has_contract'])) continue;
           if ($project["status"] === "In Progress") {
 
                     $ongoingProjects++;
@@ -392,7 +393,7 @@ body{background-color:#d8dcdb;color:#333;min-height:100vh}
 
 .status-cancelled{background:#fce3e3;color:#b23e3e;font-size:.68rem;font-weight:600;padding:3px 10px;border-radius:4px;display:inline-block}.project-title{cursor:pointer}
 </style>
-<link rel="stylesheet" href="project_modal.css">
+<link rel="stylesheet" href="project_modal.css?v=<?= substr(hash_file('sha256', __DIR__ . '/project_modal.css'), 0, 12) ?>">
 
 </head>
 
@@ -729,7 +730,7 @@ body{background-color:#d8dcdb;color:#333;min-height:100vh}
                                              <div class="action-buttons">
                     <?php if ($isAdmin): ?>
                       <button type="button" class="small-btn edit-btn" data-edit="<?= (int)$project['id'] ?>">Edit</button>
-                      <form method="POST" onsubmit="return confirm('Are you sure you want to delete this project?');">
+                      <form method="POST" data-project-delete>
                         <input type="hidden" name="action" value="delete">
 <input type="hidden" name="csrf" value="<?= projectsEscape($_SESSION['project_csrf']) ?>">
                         <input type="hidden" name="project_id" value="<?php echo (int)$project["id"]; ?>">
@@ -771,9 +772,9 @@ body{background-color:#d8dcdb;color:#333;min-height:100vh}
 
                          $upcomingShown = 0;
 
-                         foreach ($projects as $project):
+                         foreach (array_reverse($projects) as $project):
 
-                                   if (!in_array($project["status"], ["Planned", "In Progress"], true)) continue;
+                                   if (!empty($project["has_contract"]) || !$project["schedule_date"] || !in_array($project["status"], ["Planned", "In Progress"], true)) continue;
 
                                    if ($project["schedule_date"] && $project["schedule_date"] < date("Y-m-d")) continue;
 

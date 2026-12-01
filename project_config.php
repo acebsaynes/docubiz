@@ -19,3 +19,11 @@ $projectConfig['today'] = (new DateTime('now',new DateTimeZone('Asia/Manila')))-
 
 require_once __DIR__ . "/rental_catalog.php";
 $projectConfig["rentalCatalog"] = rentalCatalog();
+
+$contractFoodCatalog = json_decode(file_get_contents(__DIR__.'/catering_food_catalog.json'), true, 512, JSON_THROW_ON_ERROR);
+$projectConfig['contractFoodCatalog']=$contractFoodCatalog;
+$projectConfig['contractSources']=[];
+if ($isAdmin) {
+    $result=$conn->query("SELECT q.id,q.project_name,q.quotation_number FROM projects q WHERE q.project_type='Catering Quotation' AND q.terms_accepted=1 AND q.status<>'Cancelled' AND NOT EXISTS (SELECT 1 FROM projects a WHERE a.source_quotation_id=q.id) ORDER BY q.start_date DESC,q.id DESC");
+    while ($r=$result->fetch_assoc()) $projectConfig['contractSources'][]=$r;
+}

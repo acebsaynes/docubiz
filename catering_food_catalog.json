@@ -1,0 +1,81 @@
+{
+  "Rice": [
+    "Rice"
+  ],
+  "Pork": [
+    "Pork Hamonado",
+    "Pork Menudo",
+    "Pork Morcon",
+    "Pork Pochero",
+    "Pork Kare-kare",
+    "Pork Caldereta",
+    "Pork Igado",
+    "Pork Afritada",
+    "Pork Humba",
+    "Pork Shanghai rolls"
+  ],
+  "Beef": [
+    "Beef with Broccoli",
+    "Creamy Beef with Mushroom",
+    "Beef Caldereta",
+    "Beef Teriyaki",
+    "Beef with young corn",
+    "Beef Salpicao"
+  ],
+  "Chicken": [
+    "Chicken Cordon Bleu in tartar sauce",
+    "Chicken Pastel",
+    "Grilled Chicken BBQ",
+    "Chicken Mechado",
+    "Honey lemon Chicken",
+    "Garlic Parmesan Chicken",
+    "Chicken Aloha"
+  ],
+  "Fish": [
+    "Sweet & Sour Fish",
+    "Fish fillet with tofu & tausi sauce",
+    "Breaded cream dory in white sauce",
+    "Fish fillet in tar-tar sauce dip"
+  ],
+  "Vegetables": [
+    "Buttered vegetables w/button mushrooms",
+    "Creamy vegetables w/ quail eggs",
+    "Chop Suey",
+    "Fresh Lumpia",
+    "Mixed vegetables with squid"
+  ],
+  "Noodles/Pasta": [
+    "Pancit malabon",
+    "Pancit Canton-Bihon",
+    "Pancit Bihon",
+    "Sotanghon Guisado",
+    "Spaghetti Carbonara",
+    "Baked Mac",
+    "Pancit Bam-i"
+  ],
+  "Dessert": [
+    "Mango Panna Cotta",
+    "Fruit Salad",
+    "Buko Pandan Salad",
+    "Mango Tapioca",
+    "Fresh fruits in season",
+    "Coffee Jelly",
+    "Buko Salad",
+    "Assorted Kakanin",
+    "Leche Flan"
+  ],
+  "Soup": [
+    "Crab & corn soup",
+    "Creamy mushroom soup",
+    "Pumpkin soup",
+    "Seaweed egg drop soup",
+    "Cream of chicken soup"
+  ],
+  "Appetizer": [
+    "Chicken Parmigiana",
+    "Mexican Machos with chili con carne",
+    "Garlic mushroom crostini",
+    "Spinach and cheese toast",
+    "Vegetable Fritters"
+  ]
+}

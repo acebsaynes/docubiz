@@ -111,11 +111,19 @@ function buildQuotationWord(array $project, string $template): string {
         $write($find('Chosen drink option list'),$menu($project['drink_selections'] ?? '[]'));
         $inclusions = json_decode($project['service_inclusions'] ?? '[]',true);
         $inclusions = is_array($inclusions) ? array_filter($inclusions,'is_string') : [];
-        $write($find('Inclusion 1'),$inclusions ? implode("\n",$inclusions) : 'None selected');
-        // Remove the second sample inclusion row, since the first now holds the full list.
-        $extra = $xp->query($table . '[4]/w:tr[3]')->item(0);
-        if (!$extra) throw new RuntimeException('Inclusion placeholder missing.');
-        $extra->parentNode->removeChild($extra);
+        // Repeat the existing inclusion row so additional custom inclusions can span pages.
+        $inclusionTable=$xp->query($table . '[4]')->item(0);
+        $sample=$xp->query('./w:tr[2]',$inclusionTable)->item(0);
+        $extra=$xp->query('./w:tr[3]',$inclusionTable)->item(0);
+        if (!$sample||!$extra) throw new RuntimeException('Inclusion placeholder missing.');
+        $prototype=$sample->cloneNode(true);
+        $inclusionTable->removeChild($sample);$inclusionTable->removeChild($extra);
+        foreach($inclusions?:['None selected'] as $inclusion){
+            $r=$prototype->cloneNode(true);
+            $paragraph=$xp->query('./w:tc/w:p',$r)->item(0);
+            if(!$paragraph)throw new RuntimeException('Inclusion cell missing.');
+            $write($paragraph,$inclusion);$inclusionTable->appendChild($r);
+        }
         $write($find('TOTAL: PHP X.XX'), 'TOTAL: PHP ' . number_format((float)$project['quotation_total'],2,'.',','));
         if (!$zip->addFromString('word/document.xml',$doc->saveXML())) throw new RuntimeException('Cannot write Word document.');
         if (!$zip->close()) throw new RuntimeException('Cannot finalize Word document.');

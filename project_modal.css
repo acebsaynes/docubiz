@@ -33,3 +33,70 @@
     min-height: 0;
     vertical-align: middle;
 }
+
+/* Shared custom inclusions and catering contract layout. */
+.db-other-row{display:flex;gap:8px;align-items:center;margin:8px 0}.db-other-row .db-input{flex:1}.db-other-row .db-remove{font-size:18px}
+.db-contract-choice{display:grid;grid-template-columns:minmax(110px,1fr) minmax(0,2fr);gap:12px;align-items:center;margin:8px 0;font-size:12px}.db-contract-choice small{color:#687880;font-size:11px;display:block}
+.db-contract-menu{display:flex;align-items:flex-end;gap:10px;margin:10px 0}.db-contract-menu .db-field{flex:1}.db-contract-menu .db-field:has([data-contract-field="quantity"]){flex:0 0 85px}.db-contract-menu .db-remove{font-size:18px;margin-bottom:4px}.db-contract-edit{margin-top:14px}
+#dbContractTerms ul{padding-left:22px;margin:6px 0}#dbContractTerms li{margin:3px 0}
+@media(max-width:560px){.db-contract-choice{grid-template-columns:1fr;gap:4px}.db-contract-menu{flex-wrap:wrap}.db-contract-menu .db-field{flex:1 1 42%}}
+
+/* Contract menu, summary and confirmation refinements. */
+.db-modal .db-contract-choice{display:grid;grid-template-columns:minmax(110px,1fr) minmax(0,1.7fr);align-items:center;gap:12px;margin:8px 0;font-size:12px}
+.db-modal .db-contract-choice label{font-size:12px;font-weight:400;line-height:1.5;margin:0}
+.db-modal .db-contract-selects{display:grid;gap:6px;min-width:0}
+.db-modal .db-contract-edit{display:table;margin-top:16px}
+.db-modal .db-contract-amount{font-size:12px;line-height:1.5;margin:12px 0}
+.db-modal .db-contract-amount strong,.db-modal .db-line strong{font-weight:700;font-size:inherit;text-decoration:none}
+.db-modal .db-inclusion-line{padding-left:10px;text-indent:-10px}
+.db-modal #dbContractTerms{font-size:12px;line-height:1.35}
+.db-modal #dbContractTerms section{margin:0 0 8px}
+.db-modal #dbContractTerms h3{font-size:12px;font-weight:700;margin:0 0 2px}
+.db-modal #dbContractTerms ul{margin:0;padding-left:24px;list-style:disc}
+.db-modal #dbContractTerms li{margin:1px 0}
+.db-modal #dbContractTerms .db-contract-note{margin-top:14px}
+.db-modal.db-confirm{width:min(420px,calc(100% - 32px));font-size:12px;line-height:1.6}
+.db-modal.db-confirm .db-header{margin-bottom:12px}
+.db-modal.db-confirm .db-header h2{font-size:21px}
+@media(max-width:420px){.db-modal .db-contract-choice{grid-template-columns:1fr;gap:4px}}
+
+/* Final layout overrides: shared by Projects and Calendar. */
+#dbProjectModal #dbBody .db-contract-choice {
+    display: grid !important;
+    grid-template-columns: minmax(110px, 1fr) minmax(0, 1.7fr) !important;
+    gap: 10px 14px !important;
+    align-items: start !important;
+    margin: 10px 0 !important;
+    font-size: 12px !important;
+}
+#dbProjectModal #dbBody .db-contract-choice > label { padding-top: 8px; font-size: 12px !important; line-height: 1.5; }
+#dbProjectModal #dbBody .db-contract-selects { display: grid !important; gap: 8px; min-width: 0; }
+#dbProjectModal #dbBody .db-contract-selects select { width: 100% !important; min-width: 0; font-size: 12px !important; }
+#dbProjectModal #dbBody .db-contract-edit-wrap { display: block !important; padding-top: 16px !important; }
+#dbProjectModal #dbBody .db-contract-edit-wrap button { margin: 0 !important; }
+#dbProjectModal #dbBody label:has(> #dbOtherToggle) { margin-top: 16px !important; margin-bottom: 10px !important; align-items: center; }
+#dbProjectModal #dbOtherBox:not([hidden]) { display: block !important; padding-top: 4px; }
+#dbProjectModal #dbOtherBox .db-other-row { display: grid !important; grid-template-columns: minmax(0,1fr) 32px !important; align-items: center !important; gap: 8px !important; margin: 8px 0 !important; }
+#dbProjectModal #dbOtherBox .db-other-row > input { width: 100% !important; min-width: 0 !important; margin: 0 !important; }
+#dbProjectModal #dbOtherBox .db-other-row > button { display: inline-flex !important; align-items: center; justify-content: center; width: 32px !important; height: 34px; margin: 0 !important; padding: 0 !important; font-size: 18px; }
+#dbProjectModal #dbBody .db-contract-amount,
+#dbProjectModal #dbBody .db-contract-amount strong,
+#dbProjectModal #dbBody .db-field label { font-size: 12px !important; line-height: 1.5 !important; }
+#dbProjectModal #dbBody .db-contract-amount { margin: 12px 0 !important; }
+#dbProjectModal #dbBody .db-contract-amount strong { font-weight: 700 !important; }
+/* Contract terms use their own style, not the rental terms style. */
+#dbTerms.db-contract-terms-dialog { width: min(620px, calc(100% - 32px)); padding: 26px; }
+#dbTerms.db-contract-terms-dialog .db-header { margin-bottom: 18px; }
+#dbTerms.db-contract-terms-dialog #dbTermsTitle { font-size: 25px !important; font-weight: 500 !important; color: #202c3d; text-align: left; }
+#dbTerms #dbContractTerms, #dbTerms #dbContractTerms p, #dbTerms #dbContractTerms li, #dbTerms #dbContractTerms strong, #dbTerms #dbContractTerms em { font-size: 12px !important; line-height: 1.35 !important; color: #202c3d; }
+#dbTerms #dbContractTerms section { margin: 0 0 5px !important; }
+#dbTerms #dbContractTerms h3 { font-size: 12px !important; font-weight: 700 !important; line-height: 1.35 !important; margin: 0 !important; }
+#dbTerms #dbContractTerms ul { list-style: disc outside !important; margin: 0 !important; padding: 0 0 0 28px !important; }
+#dbTerms #dbContractTerms li { display: list-item !important; list-style: disc outside !important; margin: 0 !important; padding: 0 !important; }
+#dbTerms #dbContractTerms .db-contract-terms-label { margin: 0 0 5px !important; }
+#dbTerms #dbContractTerms .db-contract-note { margin-top: 14px !important; }
+#dbTerms #dbContractTerms strong { font-weight: 700 !important; }
+#dbTerms #dbContractTerms em { font-style: italic !important; }
+@media(max-width: 380px) {
+    #dbProjectModal #dbBody .db-contract-choice { grid-template-columns: minmax(75px, 1fr) minmax(0, 1.7fr) !important; gap: 6px !important; }
+}

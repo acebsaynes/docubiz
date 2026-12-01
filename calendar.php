@@ -307,7 +307,7 @@ while ($row = $result->fetch_assoc()) {
 }
 $result = $conn->query("SELECT id, project_name AS event_name,
     CASE WHEN project_type='Rental Quotation' THEN COALESCE(start_date,due_date) ELSE COALESCE(due_date,start_date) END AS event_date, event_time AS start_time,
-    location, event_type, status FROM projects");
+    location, event_type, status FROM projects WHERE NOT EXISTS (SELECT 1 FROM projects linked_contract WHERE linked_contract.source_quotation_id=projects.id AND linked_contract.project_type='Catering Contract of Agreement')");
 if (!$result) { http_response_code(500); exit('Unable to load calendar projects.'); }
 while ($row = $result->fetch_assoc()) {
     $row['source'] = 'project';
@@ -364,7 +364,7 @@ function entryTime($time) { return $time ? date('g:i A', strtotime($time)) : 'Ti
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Poppins:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="project_modal.css">
+  <link rel="stylesheet" href="project_modal.css?v=<?= substr(hash_file('sha256', __DIR__ . '/project_modal.css'), 0, 12) ?>">
   <style>
     * {
       margin: 0;

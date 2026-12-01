@@ -52,7 +52,41 @@ function dbProjectMenu($rows,$allowed) {
     return json_encode($out,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
 }
 function dbProjectGet($id) {
-    return dbProjectQuery('SELECT * FROM projects WHERE id=?',[$id])->get_result()->fetch_assoc();
+    return dbProjectQuery('SELECT p.*,q.project_name AS source_quotation_name,q.quotation_number AS source_quotation_number FROM projects p LEFT JOIN projects q ON q.id=p.source_quotation_id WHERE p.id=?',[$id])->get_result()->fetch_assoc();
+}
+function contractMoney($data,$key) {
+    $s=dbProjectText($data,$key,20);
+    if (!preg_match('/^\d{1,10}(?:\.\d{1,2})?$/D',$s)) throw new InvalidArgumentException('Enter a valid amount: '.$key);
+    return (int)round((float)$s*100);
+}
+function cateringInclusions($items) {
+    if (!is_array($items)||count($items)>100) throw new InvalidArgumentException('Too many inclusions (maximum 100).');
+    $out=[];
+    foreach ($items as $v) {
+        if (!is_string($v)||trim($v)===''||mb_strlen(trim($v))>255) throw new InvalidArgumentException('Invalid inclusion (maximum 255 characters).');
+        $out[]=trim($v);
+    }
+    return json_encode(array_values(array_unique($out)),JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
+}
+function contractMenu($rows,$allowed,$catalog=null) {
+    $base=json_decode(dbProjectMenu($rows,$allowed),true,512,JSON_THROW_ON_ERROR);
+    $count=0;
+    foreach ($base as $i=>&$r) {
+        $qty=$r['quantity']; $count+=$qty;
+        if ($qty>100 || $count>200) throw new InvalidArgumentException('Too many contract menu selections.');
+        $options=$catalog===null?[$r['selection']]:($catalog[$r['selection']]??[]);
+        $dishes=$rows[$i]['dishes']??null;
+        if (!is_array($dishes)||count($dishes)!==$qty) throw new InvalidArgumentException('Select one dish or drink for every quantity slot.');
+        foreach ($dishes as $dish) {
+            if (!is_string($dish)||!in_array($dish,$options,true)) throw new InvalidArgumentException('Invalid dish or drink selection.');
+        }
+        if (count($options)>1 && count(array_unique($dishes))!==$qty) throw new InvalidArgumentException('Choose distinct dishes within each food category row.');
+        $r['dishes']=array_values($dishes); $r['dish']=$r['dishes'][0]; $r['alternatives']=[];
+    }
+    unset($r);
+    $json=json_encode($base,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
+    if (strlen($json)>65535) throw new InvalidArgumentException('Menu is too large to save.');
+    return $json;
 }
 if (isset($_GET['project_detail'])) {
     try {
@@ -73,7 +107,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
         $id=(int)($data['id']??$data['project_id']??0);
         $old=$id?dbProjectGet($id):null;
         if ($id && !$old) throw new InvalidArgumentException('Project not found.');
-        if ($action==='delete' && $old) dbProjectQuery('DELETE FROM projects WHERE id=?',[$id]);
+        if ($action==='delete' && $old) { if (dbProjectQuery('SELECT id FROM projects WHERE source_quotation_id=?',[$id])->get_result()->num_rows) throw new InvalidArgumentException('Delete the linked contract first.'); dbProjectQuery('DELETE FROM projects WHERE id=?',[$id]); }
         elseif ($action==='status' && $old) {
             $status=$data['status']??'';
             $progress=filter_var($data['progress']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>0,'max_range'=>100]]);
@@ -87,7 +121,24 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
             foreach (['project_name'=>150,'client_name'=>150,'company_name_address'=>255,'contact_number'=>30,'email_address'=>150] as $k=>$max) $v[$k]=dbProjectText($data,$k,$max);
             if (!$v['project_name'] || (!$old && !$v['client_name'])) throw new InvalidArgumentException('Enter project and client names.');
             if ($v['email_address'] && !filter_var($v['email_address'],FILTER_VALIDATE_EMAIL)) throw new InvalidArgumentException('Invalid email address.');
-            $catering=$type==='Catering Quotation';
+            $contract=$type==='Catering Contract of Agreement';
+            $catering=$type==='Catering Quotation'||$contract;
+            if ($contract) {
+                $source=filter_var($data['source_quotation_id']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+                if (!$v['client_name']) throw new InvalidArgumentException('Enter client name.');
+                if (!$source||($old && $old['source_quotation_id'] && (int)$old['source_quotation_id']!==$source)) throw new InvalidArgumentException('Select the original catering quotation.');
+                $conn->begin_transaction(); $transaction=true;
+                $q=dbProjectQuery('SELECT * FROM projects WHERE id=? FOR UPDATE',[$source])->get_result()->fetch_assoc();
+                if (!$q||$q['project_type']!=='Catering Quotation'||(int)$q['terms_accepted']!==1||(!$old&&$q['status']==='Cancelled')) throw new InvalidArgumentException('Select an eligible catering quotation.');
+                if (dbProjectQuery('SELECT id FROM projects WHERE source_quotation_id=? AND id<>?',[$source,$id])->get_result()->num_rows) throw new InvalidArgumentException('This quotation already has a contract.');
+                $v['source_quotation_id']=$source;
+                foreach (['contract_transportation','contract_taxes','contract_reservation','contract_downpayment'] as $key) $v[$key]=contractMoney($data,$key)/100;
+                $price=contractMoney($data,'package_price');
+                $total=$price+contractMoney($data,'contract_transportation')+contractMoney($data,'contract_taxes');
+                $balance=$total-contractMoney($data,'contract_reservation')-contractMoney($data,'contract_downpayment');
+                if ($price<=0||$total>999999999999||$balance<0) throw new InvalidArgumentException('Invalid contract total or payments exceed total.');
+                $v['contract_balance']=$balance/100;
+            }
             $v['event_type']=dbProjectText($data,'event_type',100)?:'Other';
             $v['start_date']=dbProjectDate(dbProjectText($data,'start_date',10));
             $v['due_date']=$catering?$v['start_date']:dbProjectDate(dbProjectText($data,'due_date',10));
@@ -104,12 +155,13 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
                 $v['package_name']=dbProjectText($data,'package_name',150)?:null;
                 $pkg=null;
                 foreach ($packages as $p) if ($p['name']===$v['package_name']) $pkg=$p;
-                if ($v['package_name'] && (!$pkg||$pkg['event_type']!==$v['event_type'])) throw new InvalidArgumentException('Invalid package for event type.');
-                $v['package_price']=$pkg['price']??null;
-                $v['food_selections']=dbProjectMenu($data['food_selections']??[],$foods);
-                $v['drink_selections']=dbProjectMenu($data['drink_selections']??[],$drinks);
-                $v['service_inclusions']=json_encode(dbProjectChoices($data['service_inclusions']??[],$inclusions),JSON_THROW_ON_ERROR);
-                $total=dbProjectText($data,'quotation_total',20);
+                if (!$contract && $v['package_name'] && (!$pkg||$pkg['event_type']!==$v['event_type'])) throw new InvalidArgumentException('Invalid package for event type.');
+                $v['package_price']=$contract?$price/100:($pkg['price']??null);
+                $v['food_selections']=$contract?contractMenu($data['food_selections']??[],$foods,$contractFoodCatalog):dbProjectMenu($data['food_selections']??[],$foods);
+                $v['drink_selections']=$contract?contractMenu($data['drink_selections']??[],$drinks):dbProjectMenu($data['drink_selections']??[],$drinks);
+                if ($contract && array_sum(array_column(json_decode($v['food_selections'],true),'quantity'))+array_sum(array_column(json_decode($v['drink_selections'],true),'quantity'))>200) throw new InvalidArgumentException('Maximum 200 food and drink selections per contract.');
+                $v['service_inclusions']=cateringInclusions($data['service_inclusions']??[]);
+                $total=$contract?number_format($total/100,2,'.',''):dbProjectText($data,'quotation_total',20);
                 if (!preg_match('/^\d{1,10}(?:\.\d{1,2})?$/D',$total)||(float)$total<=0) throw new InvalidArgumentException('Enter a valid quotation total.');
                 if (($data['terms_accepted']??false)!==true) throw new InvalidArgumentException('Accept the terms and conditions.');
                 $v['quotation_total']=$total;
@@ -135,7 +187,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
                 $v['rental_days']=$calc['days']; $v['rental_subtotal']=$calc['subtotal']; $v['quotation_total']=$calc['total'];
                 $v['quote_date']=$old['quote_date']??$projectConfig['today'];
             }
-            $conn->begin_transaction(); $transaction=true;
+            if (!$transaction) { $conn->begin_transaction(); $transaction=true; }
             if ($old) {
                 $set=implode(',',array_map(fn($k)=>"`$k`=?",array_keys($v)));
                 dbProjectQuery("UPDATE projects SET $set WHERE id=?",array_merge(array_values($v),[$id]));
@@ -146,7 +198,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
                 dbProjectQuery("INSERT INTO projects ($cols) VALUES ($marks)",array_values($v));
                 $id=$conn->insert_id;
             }
-            if (($catering || $type==='Rental Quotation') && empty($old['quotation_number'])) dbProjectQuery('UPDATE projects SET quotation_number=? WHERE id=?',[sprintf('LVQ-%s-%03d',substr($v['quote_date'],0,4),$id),$id]);
+            if (($catering || $type==='Rental Quotation') && empty($old['quotation_number'])) dbProjectQuery('UPDATE projects SET quotation_number=? WHERE id=?',[sprintf($contract?'LVC-%s-%03d':'LVQ-%s-%03d',substr($v['quote_date'],0,4),$id),$id]);
             $conn->commit(); $transaction=false;
         } else throw new InvalidArgumentException('Invalid action.');
         if ($json) dbProjectReply(['success'=>true,'id'=>$id]);

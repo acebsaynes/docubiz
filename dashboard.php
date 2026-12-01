@@ -129,7 +129,7 @@ $scheduleSql = "SELECT id, 'event' AS source, event_name, event_date,
                 SELECT id, 'project' AS source, project_name AS event_name,
                        CASE WHEN project_type='Rental Quotation' THEN COALESCE(start_date,due_date) ELSE COALESCE(due_date,start_date) END AS event_date,
                        event_time AS start_time, event_type, location, description, status
-                FROM projects";
+                FROM projects WHERE NOT EXISTS (SELECT 1 FROM projects linked_contract WHERE linked_contract.source_quotation_id=projects.id AND linked_contract.project_type='Catering Contract of Agreement')";
 $calendarToday = new DateTimeImmutable("today");
 $today = $calendarToday->format("Y-m-d");
 $upcomingEvents = [];
@@ -225,7 +225,7 @@ if ($isAdmin) {
     $projectCounts = ['Completed' => 0, 'In Progress' => 0, 'Planned' => 0, 'On Hold' => 0, 'Cancelled' => 0, 'Other' => 0];
     $projectError = false;
     try {
-        $projectResult = $conn->query('SELECT status, COUNT(*) AS total FROM projects GROUP BY status');
+        $projectResult = $conn->query("SELECT status, COUNT(*) AS total FROM projects WHERE NOT EXISTS (SELECT 1 FROM projects linked_contract WHERE linked_contract.source_quotation_id=projects.id AND linked_contract.project_type='Catering Contract of Agreement') GROUP BY status");
         if (!$projectResult) throw new RuntimeException('Project report failed');
         while ($row = $projectResult->fetch_assoc()) {
             $key = array_key_exists($row['status'], $projectCounts) ? $row['status'] : 'Other';
