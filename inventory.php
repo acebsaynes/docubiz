@@ -17,43 +17,50 @@ $isAdmin = ($userRoleSession === "admin");
 $displayRole = $isAdmin ? "Admin Staff" : "User";
 $avatarText = strtoupper(substr($displayName, 0, 2));
 function inventoryEscape($value) { return htmlspecialchars((string)$value, ENT_QUOTES, "UTF-8"); }
+$roleStmt = $conn->prepare("SELECT role FROM users WHERE id=?");
+$roleStmt->bind_param("i", $userId); $roleStmt->execute();
+$account = $roleStmt->get_result()->fetch_assoc(); $roleStmt->close();
+if (!$account) { http_response_code(403); exit("Account unavailable."); }
+$isAdmin = $account['role'] === 'admin';
+$displayRole = $isAdmin ? "Admin Staff" : "User";
+if (empty($_SESSION['inventory_csrf'])) $_SESSION['inventory_csrf'] = bin2hex(random_bytes(32));
+$csrf = $_SESSION['inventory_csrf'];
 $categories = ["Baking Supplies", "Beverages", "Condiments", "Dairy", "Dry Goods", "Meat & Poultry"];
 $locations = ["Main Storage", "Cold Storage"];
 $errorMessage = "";
-
-// Add inventory items. user_id is retained to record who added each item.
-if ($_SERVER["REQUEST_METHOD"] === "POST" && ($_POST["action"] ?? "") === "add_item") {
-    $productName = trim($_POST["product_name"] ?? "");
-    $quantity = filter_var($_POST["quantity"] ?? null, FILTER_VALIDATE_INT);
-    $category = trim($_POST["category"] ?? "");
-    $location = trim($_POST["location"] ?? "");
-    if ($productName === "") $errorMessage = "Please enter a product name.";
-    elseif ($quantity === false || $quantity < 0) $errorMessage = "Quantity must be zero or higher.";
-    elseif (!in_array($category, $categories, true)) $errorMessage = "Please select a valid category.";
-    elseif (!in_array($location, $locations, true)) $errorMessage = "Please select a valid location.";
-    else {
-        $supplyDate = date("Y-m-d");
-        $stmt = $conn->prepare("INSERT INTO inventory_items (user_id, product_name, category, quantity, location, supply_date) VALUES (?, ?, ?, ?, ?, ?)");
-        if (!$stmt) $errorMessage = "Unable to prepare the database query: " . $conn->error;
-        else {
-            $stmt->bind_param("ississ", $userId, $productName, $category, $quantity, $location, $supplyDate);
-            if ($stmt->execute()) {
-                $newId = (int)$conn->insert_id;
-                $productCode = "INV-" . str_pad((string)$newId, 5, "0", STR_PAD_LEFT);
-                $update = $conn->prepare("UPDATE inventory_items SET product_code = ? WHERE id = ? AND user_id = ?");
-                if ($update) {
-                    $update->bind_param("sii", $productCode, $newId, $userId);
-                    $update->execute();
-                    $update->close();
-                }
-                $stmt->close();
-                header("Location: inventory.php?success=added");
-                exit;
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!is_string($_POST['csrf'] ?? null) || !hash_equals($csrf, $_POST['csrf'])) { http_response_code(403); exit('Invalid request token.'); }
+    if (in_array($_POST['action'] ?? '', ['edit_item','delete_selected'], true) && !$isAdmin) { http_response_code(403); exit('Admin access required.'); }
+}
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($_POST['action'] ?? '', ['add_item','edit_item'], true)) {
+    $editing = $_POST['action'] === 'edit_item';
+    $name = trim($_POST['product_name'] ?? ''); $category = trim($_POST['category'] ?? '');
+    $description = trim($_POST['description'] ?? ''); $unit = trim($_POST['unit'] ?? '');
+    $location = trim($_POST['location'] ?? ''); $date = trim($_POST['supply_date'] ?? '');
+    $raw = trim($_POST['quantity'] ?? ''); $quantity = $raw === '' ? null : filter_var($raw, FILTER_VALIDATE_INT, ['options'=>['min_range'=>0,'max_range'=>2147483647]]);
+    $id = filter_var($_POST['id'] ?? '', FILTER_VALIDATE_INT);
+    $dateValue = $date === '' ? null : $date;
+    if (!$name || !$category || strlen($name)>150 || strlen($category)>100 || strlen($description)>255 || strlen($unit)>30 || strlen($location)>100 || $quantity===false || ($editing && (!$id || $id<1)) || ($date !== '' && (!preg_match('/^\d{4}-\d{2}-\d{2}$/D',$date) || !checkdate((int)substr($date,5,2),(int)substr($date,8,2),(int)substr($date,0,4))))) {
+        $errorMessage = 'Please enter valid inventory details.';
+    } else {
+        try {
+            $conn->begin_transaction();
+            if ($editing) {
+                $stmt=$conn->prepare('UPDATE inventory_items SET product_name=?,category=?,description=?,unit=?,quantity=?,location=?,supply_date=?,quantity_note=IF(? IS NULL,quantity_note,NULL) WHERE id=?');
+                $stmt->bind_param('ssssissii',$name,$category,$description,$unit,$quantity,$location,$dateValue,$quantity,$id);
             } else {
-                $errorMessage = "Unable to save the item: " . $stmt->error;
-                $stmt->close();
+                $stmt=$conn->prepare('INSERT INTO inventory_items (user_id,product_name,category,description,unit,quantity,location,supply_date) VALUES (?,?,?,?,?,?,?,?)');
+                $stmt->bind_param('issssiss',$userId,$name,$category,$description,$unit,$quantity,$location,$dateValue);
             }
-        }
+            if (!$stmt->execute()) throw new RuntimeException('Save failed');
+            $newId=$conn->insert_id; $stmt->close();
+            if (!$editing) {
+                $code='INV-'.str_pad((string)$newId,5,'0',STR_PAD_LEFT);
+                $stmt=$conn->prepare('UPDATE inventory_items SET product_code=? WHERE id=?');
+                $stmt->bind_param('si',$code,$newId); if (!$stmt->execute()) throw new RuntimeException('Code failed'); $stmt->close();
+            }
+            $conn->commit(); header('Location: inventory.php?message='.urlencode($editing?'Item updated successfully.':'Item added successfully.')); exit;
+        } catch (Throwable $e) { $conn->rollback(); error_log($e->getMessage()); $errorMessage='Unable to save the item.'; }
     }
 }
 
@@ -101,7 +108,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && ($_POST["action"] ?? "") === "delet
 // Shared inventory: all items are loaded; search, sort, filter and paging happen in the browser.
 $inventoryItems = [];
 $listQuery = $conn->query(
-    "SELECT id, product_name, category, product_code, quantity, supply_date, location
+    "SELECT id, product_name, category, product_code, quantity, supply_date, location, description, unit, quantity_note
      FROM inventory_items ORDER BY product_name ASC"
 );
 if ($listQuery) {
@@ -110,6 +117,11 @@ if ($listQuery) {
     error_log("Inventory list query error: " . $conn->error);
 }
 
+foreach ($inventoryItems as $item) {
+    if ($item['category'] !== '' && !in_array($item['category'],$categories,true)) $categories[]=$item['category'];
+    if ($item['location'] !== '' && !in_array($item['location'],$locations,true)) $locations[]=$item['location'];
+}
+sort($categories); sort($locations);
 $message = trim($_GET["message"] ?? "");
 ?>
 <!DOCTYPE html>
@@ -200,6 +212,13 @@ body{background:#d8dcdb;color:#333;min-height:100vh}
 .notice-box{margin-bottom:15px;padding:10px 14px;border-radius:8px;background:#e6fffa;color:#234e52;font-size:.85rem}
 @media(max-width:1000px){.content-area{padding:24px 20px}.sidebar{width:60px}.sidebar .menu-item span{display:none}.sidebar .menu-item{justify-content:center;padding:13px 10px}.topbar{flex-wrap:wrap}.search-bar{width:250px}}
 @media(max-width:650px){.topbar{gap:12px}.brand-container{min-width:auto}.search-bar{order:3;width:100%;max-width:none}.topbar-actions{margin-left:auto}.profile-info{display:none}.content-area{padding:20px 12px}.page-title{font-size:1.5rem}.inventory-table-card{padding:12px}.action-buttons{gap:6px}}
+
+.inventory-table{min-width:1050px}.page-link{border:0;background:transparent;cursor:pointer;min-width:32px;height:32px}.page-link:first-child,.page-link:last-child{min-width:44px;height:44px;font-size:24px}.page-link:disabled{cursor:default}.inventory-dialog{max-width:620px;max-height:90vh;overflow:auto}.inventory-fields{display:grid;grid-template-columns:1fr 1fr;gap:12px}.inventory-fields .form-group{margin:0}.inventory-confirm{max-width:420px}.inventory-confirm h2{font-size:21px;color:#202c3d;font-weight:500;margin-bottom:12px}.inventory-confirm p{font-size:13px;line-height:1.6;color:#202c3d}.inventory-confirm #confirmProceed{background:#122b49;color:#fff}#inventoryConfirm{z-index:1100}@media(max-width:550px){.inventory-fields{grid-template-columns:1fr}}
+/* Product name and code share one cell, with a readable secondary line. */
+.inventory-table td.inventory-product-cell{min-width:185px;line-height:1.45}
+.inventory-table .inventory-product-name{display:block;font-weight:500;overflow-wrap:break-word}
+.inventory-table .inventory-product-code{display:block;margin-top:2px;color:#87909b;font-size:.78rem;font-weight:400;line-height:1.4;white-space:nowrap}
+.inventory-table td.inventory-supply-date{white-space:nowrap;font-variant-numeric:tabular-nums}
 </style>
 </head>
 <body>
@@ -300,8 +319,8 @@ body{background:#d8dcdb;color:#333;min-height:100vh}
     <button type="button" class="btn-action" id="clearFilter">Clear Filter</button>
   </div>
 
-  <form method="post" action="inventory.php" id="bulkDeleteForm" onsubmit="return confirm('Delete all selected inventory items? This cannot be undone.');">
-    <input type="hidden" name="action" value="delete_selected">
+  <form method="post" action="inventory.php" id="bulkDeleteForm">
+    <input type="hidden" name="action" value="delete_selected"><input type="hidden" name="csrf" value="<?= inventoryEscape($csrf) ?>">
     <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:12px;">
       <span id="selectionCount" style="font-size:.8rem; color:#718096;">Select items using the checkboxes.</span>
       <?php if ($isAdmin): ?><button class="form-btn delete" type="submit" id="bulkDeleteButton" style="display:none;">Delete Selected</button><?php endif; ?>
@@ -314,10 +333,10 @@ body{background:#d8dcdb;color:#333;min-height:100vh}
           <th style="width:40px;"><input type="checkbox" id="selectAll" aria-label="Select all items"></th>
           <th>Product Name</th>
           <th>Category</th>
-          <th>Product Code</th>
+          <th>Description</th><th>Unit</th>
           <th>Quantity</th>
           <th>Supply History</th>
-          <th>Location</th>
+          <th>Location</th><?php if ($isAdmin): ?><th>Actions</th><?php endif; ?>
         </tr>
       </thead>
       <tbody id="inventoryTableBody">
@@ -327,17 +346,22 @@ body{background:#d8dcdb;color:#333;min-height:100vh}
           data-name="<?= inventoryEscape($item["product_name"]) ?>"
           data-category="<?= inventoryEscape($item["category"]) ?>"
           data-code="<?= inventoryEscape($item["product_code"] ?? "") ?>"
-          data-qty="<?= inventoryEscape($item["quantity"]) ?>"
+          data-qty="<?= inventoryEscape($item["quantity"]) ?>" data-description="<?= inventoryEscape($item["description"]) ?>" data-unit="<?= inventoryEscape($item["unit"]) ?>"
           data-date="<?= inventoryEscape($item["supply_date"] ?? "") ?>"
           data-location="<?= inventoryEscape($item["location"]) ?>"
         >
           <td><input type="checkbox" class="inventory-checkbox" name="selected_ids[]" value="<?= (int)$item["id"] ?>" aria-label="Select <?= inventoryEscape($item["product_name"]) ?>"></td>
-          <td><?= inventoryEscape(strtoupper($item["product_name"])) ?></td>
+          <td class="inventory-product-cell">
+            <span class="inventory-product-name"><?= inventoryEscape(strtoupper($item["product_name"])) ?></span>
+            <?php if (!empty($item["product_code"])): ?>
+              <span class="inventory-product-code"><?= inventoryEscape($item["product_code"]) ?></span>
+            <?php endif; ?>
+          </td>
           <td><?= inventoryEscape(strtoupper($item["category"])) ?></td>
-          <td><?= inventoryEscape($item["product_code"] ?? "") ?></td>
-          <td><?= inventoryEscape($item["quantity"]) ?></td>
-          <td><?= !empty($item["supply_date"]) ? inventoryEscape(strtoupper(date("F j, Y", strtotime($item["supply_date"])))) : "—" ?></td>
-          <td><?= inventoryEscape(strtoupper($item["location"])) ?></td>
+          <td><?= inventoryEscape($item["description"] ?: "—") ?></td><td><?= inventoryEscape($item["unit"] ?: "—") ?></td>
+          <td><?= $item["quantity"] === null ? inventoryEscape($item["quantity_note"] === "Blank" || !$item["quantity_note"] ? "Unconfirmed" : $item["quantity_note"]) : inventoryEscape($item["quantity"]) ?></td>
+          <td class="inventory-supply-date"><?= !empty($item["supply_date"]) ? inventoryEscape(date("Y-m-d H:i:s", strtotime($item["supply_date"]))) : "—" ?></td>
+          <td><?= inventoryEscape($item["location"] ?: "—") ?></td><?php if ($isAdmin): ?><td><button type="button" class="btn-action edit-inventory">Edit</button></td><?php endif; ?>
         </tr>
       <?php endforeach; ?>
       </tbody>
@@ -349,7 +373,17 @@ body{background:#d8dcdb;color:#333;min-height:100vh}
 </div>
 </main></div></div>
 
-<div class="modal-overlay" id="addItemModal"><div class="modal-container"><div class="modal-header">Add Item</div><div class="modal-body"><form method="POST" action="inventory.php" id="addItemForm"><input type="hidden" name="action" value="add_item"><input type="hidden" name="quantity" id="quantityInput" value="0"><input type="hidden" name="category" id="categoryInput" value=""><input type="hidden" name="location" id="locationInput" value=""><div class="form-group"><label for="productName">Product Name</label><input type="text" name="product_name" id="productName" class="form-control" placeholder="Enter product name" maxlength="150" required></div><div class="form-group"><label>Quantity</label><div class="quantity-counter"><button type="button" class="qty-btn" id="qtyMinus">−</button><span class="qty-value" id="qtyDisplay">0</span><button type="button" class="qty-btn" id="qtyPlus">+</button></div></div><div class="form-group"><label>Category</label><div class="custom-dropdown"><div class="dropdown-select-btn" id="categorySelectBtn" role="button" tabindex="0"><span id="categorySelectedText">Item type</span><span id="categoryArrow">⌄</span></div><div class="dropdown-list" id="categoryList"><?php foreach ($categories as $cat): ?><div class="dropdown-item" data-value="<?= inventoryEscape($cat) ?>"><?= inventoryEscape($cat) ?></div><?php endforeach; ?></div></div></div><div class="form-group"><label>Location</label><div class="custom-dropdown"><div class="dropdown-select-btn" id="locationSelectBtn" role="button" tabindex="0"><span id="locationSelectedText">Item location</span><span id="locationArrow">⌄</span></div><div class="dropdown-list" id="locationList"><?php foreach ($locations as $loc): ?><div class="dropdown-item" data-value="<?= inventoryEscape($loc) ?>"><?= inventoryEscape($loc) ?></div><?php endforeach; ?></div></div></div><div class="modal-footer"><button type="button" class="btn-modal-cancel" id="closeAddItemModal">Cancel</button><button type="submit" class="btn-modal-save">Save Item</button></div></form></div></div></div>
+<div class="modal-overlay" id="addItemModal"><div class="modal-container inventory-dialog" role="dialog" aria-modal="true" aria-labelledby="inventoryTitle"><div class="modal-header" id="inventoryTitle">Add Item</div><div class="modal-body"><form method="post" id="addItemForm">
+<input type="hidden" name="csrf" value="<?= inventoryEscape($csrf) ?>"><input type="hidden" name="action" value="add_item"><input type="hidden" name="id">
+<div class="inventory-fields">
+<?php foreach (['product_name'=>['Product Name',150],'category'=>['Category',100],'description'=>['Description',255],'unit'=>['Unit',30],'location'=>['Location',100]] as $key=>$field): ?>
+<div class="form-group"><label for="inv_<?= $key ?>"><?= $field[0] ?></label><input class="form-control" id="inv_<?= $key ?>" name="<?= $key ?>" maxlength="<?= $field[1] ?>" <?= in_array($key,['product_name','category'])?'required':'' ?> <?= $key==='category'?'list="inventoryCategories"':($key==='location'?'list="inventoryLocations"':'') ?>></div>
+<?php endforeach; ?>
+<div class="form-group"><label for="inv_quantity">Quantity</label><input type="number" class="form-control" id="inv_quantity" name="quantity" min="0" max="2147483647" step="1" placeholder="Unknown if blank"></div>
+<div class="form-group"><label for="inv_supply_date">Supply date</label><input type="date" class="form-control" id="inv_supply_date" name="supply_date"></div>
+</div><datalist id="inventoryCategories"><?php foreach($categories as $cat): ?><option value="<?= inventoryEscape($cat) ?>"><?php endforeach; ?></datalist><datalist id="inventoryLocations"><?php foreach($locations as $loc): ?><option value="<?= inventoryEscape($loc) ?>"><?php endforeach; ?></datalist>
+<div class="modal-footer"><button type="button" class="btn-modal-cancel" id="closeAddItemModal">Cancel</button><button type="submit" class="btn-modal-save">Save Item</button></div></form></div></div></div>
+<div class="modal-overlay" id="inventoryConfirm"><div class="modal-container inventory-confirm" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle"><div class="modal-body"><h2 id="confirmTitle"></h2><p id="confirmMessage"></p><div class="modal-footer"><button type="button" class="btn-modal-cancel" id="confirmCancel">Cancel</button><button type="button" class="btn-modal-save" id="confirmProceed">Confirm</button></div></div></div></div>
 
 <script>
 /* ---------- Table: search, sort, filter, pagination, selection ---------- */
@@ -371,7 +405,7 @@ const customTo = document.getElementById("customTo");
 
 let sortAscending = true;   // rows arrive from the server sorted A-Z by product name
 let currentPage = 1;
-const rowsPerPage = 8;
+const rowsPerPage = 50;
 let visibleRows = [...allRows];
 
 function getRowData(row) {
@@ -431,7 +465,7 @@ function updateTable() {
 
     visibleRows = allRows.filter(row => {
         const data = getRowData(row);
-        const searchable = [data.name, data.category, data.code, data.location]
+        const searchable = [data.name, data.category, data.code, data.location, row.dataset.description, row.dataset.unit]
             .join(" ").toLowerCase();
 
         return searchable.includes(query) &&
@@ -470,7 +504,7 @@ function renderPage() {
             const text = allRows.length === 0
                 ? "No inventory items yet. Click Add Items to add your first product."
                 : "No inventory items match your search or filter.";
-            emptyRow.innerHTML = '<td colspan="7" class="table-empty">' + text + '</td>';
+            emptyRow.innerHTML = '<td colspan="<?= $isAdmin ? 9 : 8 ?>" class="table-empty">' + text + '</td>';
         }
         tableBody.appendChild(emptyRow);
     } else {
@@ -481,13 +515,13 @@ function renderPage() {
     pagination.innerHTML = "";
 
     function addPageLink(label, page, active, disabled) {
-        const link = document.createElement("a");
-        link.href = "#";
+        const link = document.createElement("button");
+        link.type = "button";
         link.className = "page-link" + (active ? " active" : "");
         link.textContent = label;
 
         if (disabled) {
-            link.style.opacity = ".4";
+            link.disabled = true; link.style.opacity = ".4";
             link.style.pointerEvents = "none";
         }
 
@@ -502,11 +536,11 @@ function renderPage() {
         pagination.appendChild(link);
     }
 
-    addPageLink("<", currentPage - 1, false, currentPage === 1);
+    addPageLink("‹", currentPage - 1, false, currentPage === 1);
     for (let page = 1; page <= pageCount; page++) {
         addPageLink(String(page), page, page === currentPage, false);
     }
-    addPageLink(">", currentPage + 1, false, currentPage === pageCount);
+    addPageLink("›", currentPage + 1, false, currentPage === pageCount);
 
     updateSelectionDisplay();
 }
@@ -521,10 +555,10 @@ function updateSelectionDisplay() {
         bulkDeleteButton.style.display = checked.length ? "inline-block" : "none";
     }
 
-    selectAll.checked = visibleRows.length > 0 &&
-        visibleRows.every(row => row.querySelector(".inventory-checkbox").checked);
+    const pageRows = visibleRows.slice((currentPage-1)*rowsPerPage,currentPage*rowsPerPage);
+    selectAll.checked = pageRows.length > 0 && pageRows.every(row => row.querySelector(".inventory-checkbox").checked);
 
-    selectAll.indeterminate = checked.length > 0 && !selectAll.checked;
+    selectAll.indeterminate = pageRows.some(row=>row.querySelector(".inventory-checkbox").checked) && !selectAll.checked;
 
     allRows.forEach(row => {
         const checkbox = row.querySelector(".inventory-checkbox");
@@ -567,7 +601,7 @@ document.getElementById("clearFilter").addEventListener("click", () => {
 });
 
 selectAll.addEventListener("change", () => {
-    visibleRows.forEach(row => {
+    visibleRows.slice((currentPage-1)*rowsPerPage,currentPage*rowsPerPage).forEach(row => {
         row.querySelector(".inventory-checkbox").checked = selectAll.checked;
     });
     updateSelectionDisplay();
@@ -579,77 +613,30 @@ tableBody.addEventListener("change", event => {
     }
 });
 
-/* Ensure bulk delete sends only selected record IDs. */
-bulkDeleteForm.addEventListener("submit", event => {
-    bulkDeleteForm.querySelectorAll('input[name="selected_ids[]"]').forEach(input => {
-        if (input.type === "hidden") input.remove();
-    });
-
-    const checked = tableBody.querySelectorAll(".inventory-checkbox:checked");
-    if (!checked.length) {
-        event.preventDefault();
-        alert("Please select at least one item.");
-        return;
-    }
-
-    checked.forEach(checkbox => {
-        const hidden = document.createElement("input");
-        hidden.type = "hidden";
-        hidden.name = "selected_ids[]";
-        hidden.value = checkbox.value;
-        bulkDeleteForm.appendChild(hidden);
-    });
-});
-
-/* ---------- Add Item modal (unchanged behaviour) ---------- */
-const modal = document.getElementById('addItemModal');
-document.getElementById('openAddItemModal').addEventListener('click', () => modal.classList.add('active'));
-document.getElementById('closeAddItemModal').addEventListener('click', () => modal.classList.remove('active'));
-modal.addEventListener('click', e => { if (e.target === modal) modal.classList.remove('active'); });
-
-let currentQty = 0;
-const qtyDisplay = document.getElementById('qtyDisplay'), quantityInput = document.getElementById('quantityInput');
-document.getElementById('qtyPlus').addEventListener('click', () => {
-    currentQty++; qtyDisplay.textContent = currentQty; quantityInput.value = currentQty; qtyDisplay.style.color = '#2d3748';
-});
-document.getElementById('qtyMinus').addEventListener('click', () => {
-    if (currentQty > 0) currentQty--;
-    qtyDisplay.textContent = currentQty; quantityInput.value = currentQty;
-    qtyDisplay.style.color = currentQty === 0 ? '#a0aec0' : '#2d3748';
-});
-
-function setupDropdown(btnId, listId, textId, arrowId, inputId, otherListId, otherArrowId) {
-    const btn = document.getElementById(btnId), list = document.getElementById(listId),
-          label = document.getElementById(textId), arrow = document.getElementById(arrowId),
-          input = document.getElementById(inputId);
-    btn.addEventListener('click', e => {
-        e.stopPropagation();
-        list.classList.toggle('active');
-        document.getElementById(otherListId).classList.remove('active');
-        arrow.textContent = list.classList.contains('active') ? '⌃' : '⌄';
-        document.getElementById(otherArrowId).textContent = '⌄';
-    });
-    list.querySelectorAll('.dropdown-item').forEach(item => item.addEventListener('click', e => {
-        e.stopPropagation();
-        const v = item.dataset.value;
-        label.textContent = v; label.style.color = '#2d3748'; input.value = v;
-        list.classList.remove('active'); arrow.textContent = '⌄';
-    }));
+const modal=document.getElementById('addItemModal'), form=document.getElementById('addItemForm'), confirmModal=document.getElementById('inventoryConfirm');
+let pending=null, previousFocus=null;
+function confirmAction(title,message,button,callback){
+ previousFocus=document.activeElement; pending=callback;
+ document.getElementById('confirmTitle').textContent=title; document.getElementById('confirmMessage').textContent=message; document.getElementById('confirmProceed').textContent=button;
+ confirmModal.classList.add('active'); document.getElementById('confirmCancel').focus();
 }
-setupDropdown('categorySelectBtn', 'categoryList', 'categorySelectedText', 'categoryArrow', 'categoryInput', 'locationList', 'locationArrow');
-setupDropdown('locationSelectBtn', 'locationList', 'locationSelectedText', 'locationArrow', 'locationInput', 'categoryList', 'categoryArrow');
-
-document.getElementById('addItemForm').addEventListener('submit', e => {
-    if (!document.getElementById('categoryInput').value) { e.preventDefault(); alert('Please select a category.'); }
-    else if (!document.getElementById('locationInput').value) { e.preventDefault(); alert('Please select a location.'); }
-});
-
-window.addEventListener('click', () => {
-    document.getElementById('categoryList').classList.remove('active');
-    document.getElementById('locationList').classList.remove('active');
-    document.getElementById('categoryArrow').textContent = '⌄';
-    document.getElementById('locationArrow').textContent = '⌄';
-});
+function closeConfirm(){confirmModal.classList.remove('active');pending=null; if(previousFocus)previousFocus.focus();}
+document.getElementById('confirmCancel').onclick=closeConfirm;
+document.getElementById('confirmProceed').onclick=()=>{const callback=pending;closeConfirm();if(callback)callback();};
+confirmModal.addEventListener('click',e=>{if(e.target===confirmModal)closeConfirm();});
+bulkDeleteForm.addEventListener('submit',e=>{e.preventDefault(); const n=tableBody.querySelectorAll('.inventory-checkbox:checked').length;if(n)confirmAction('Delete inventory items?',`Permanently delete ${n} selected item(s)? This action cannot be undone.`,'Delete',()=>HTMLFormElement.prototype.submit.call(bulkDeleteForm));});
+function openEditor(row){form.reset();form.elements.action.value=row?'edit_item':'add_item';form.elements.id.value=row?row.dataset.id:'';
+ document.getElementById('inventoryTitle').textContent=row?'Edit Item':'Add Item';
+ const map={product_name:'name',category:'category',description:'description',unit:'unit',quantity:'qty',location:'location',supply_date:'date'};
+ Object.entries(map).forEach(([field,key])=>form.elements[field].value=row?(row.dataset[key]||''):(field==='quantity'?'0':field==='supply_date'?formatDate(new Date()):''));
+ modal.classList.add('active');form.elements.product_name.focus();
+}
+document.getElementById('openAddItemModal').onclick=()=>openEditor(null);
+tableBody.addEventListener('click',e=>{const edit=e.target.closest('.edit-inventory');if(edit)openEditor(edit.closest('tr'));});
+function discard(){confirmAction('Discard changes?','All unsaved changes will be lost. Are you sure you want to discard them?','Discard',()=>{modal.classList.remove('active');form.reset();});}
+document.getElementById('closeAddItemModal').onclick=discard;
+modal.addEventListener('click',e=>{if(e.target===modal)discard();});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(confirmModal.classList.contains('active'))closeConfirm();else if(modal.classList.contains('active'))discard();}});
 
 updateTable();
 </script>
