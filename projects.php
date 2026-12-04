@@ -79,15 +79,15 @@ $stmt = $conn->prepare(
             due_date, status, project_type, event_type, location, progress,
             guest_count, event_time, EXISTS (SELECT 1 FROM projects linked_contract WHERE linked_contract.source_quotation_id=projects.id) AS has_contract
      FROM projects
-     ORDER BY CASE WHEN project_type='Rental Quotation' THEN COALESCE(start_date,due_date) ELSE COALESCE(due_date,start_date) END DESC, id DESC"
+     ORDER BY CASE WHEN project_type IN ('Rental Quotation','Rental Service Agreement') THEN COALESCE(start_date,due_date) ELSE COALESCE(due_date,start_date) END DESC, id DESC"
 );
 
 if ($stmt) {
     $stmt->execute();
     $result = $stmt->get_result();
     while ($row = $result->fetch_assoc()) {
-        if ($row['project_type']==='Rental Quotation') $row['event_type']='Rental Quotation';
-        $row['schedule_date']=$row['project_type']==='Rental Quotation'?($row['start_date']?:$row['due_date']):($row['due_date']?:$row['start_date']);
+        if (in_array($row['project_type'],['Rental Quotation','Rental Service Agreement'],true)) $row['event_type']=$row['project_type'];
+        $row['schedule_date']=in_array($row['project_type'],['Rental Quotation','Rental Service Agreement'],true)?($row['start_date']?:$row['due_date']):($row['due_date']?:$row['start_date']);
         $projects[] = $row;
     }
     $stmt->close();
@@ -635,6 +635,7 @@ body{background-color:#d8dcdb;color:#333;min-height:100vh}
 
                                         <option value="Other">Other</option>
                                         <option value="Rental Quotation">Rental Quotation</option>
+<option value="Rental Service Agreement">Rental Service Agreement</option>
 
                                    </select>
 

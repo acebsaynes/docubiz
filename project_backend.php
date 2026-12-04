@@ -123,6 +123,22 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
             if ($v['email_address'] && !filter_var($v['email_address'],FILTER_VALIDATE_EMAIL)) throw new InvalidArgumentException('Invalid email address.');
             $contract=$type==='Catering Contract of Agreement';
             $catering=$type==='Catering Quotation'||$contract;
+            $agreement=$type==='Rental Service Agreement';
+            $rental=$type==='Rental Quotation'||$agreement;
+            if ($agreement) {
+                if (!$v['client_name']) throw new InvalidArgumentException('Enter client name.');
+                $raw=$data['source_quotation_id']??null;
+                $source=($raw===null||$raw==='')?null:filter_var($raw,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+                if ($source===false) throw new InvalidArgumentException('Invalid rental quotation.');
+                if ($old && (int)$old['source_quotation_id']!==(int)$source) throw new InvalidArgumentException('The original quotation link cannot be changed.');
+                if ($source!==null) {
+                    $conn->begin_transaction(); $transaction=true;
+                    $q=dbProjectQuery('SELECT * FROM projects WHERE id=? FOR UPDATE',[$source])->get_result()->fetch_assoc();
+                    if (!$q||$q['project_type']!=='Rental Quotation'||(int)$q['terms_accepted']!==1||(!$old&&$q['status']==='Cancelled')) throw new InvalidArgumentException('Select an eligible rental quotation.');
+                    if (dbProjectQuery('SELECT id FROM projects WHERE source_quotation_id=? AND id<>?',[$source,$id])->get_result()->num_rows) throw new InvalidArgumentException('This quotation already has an agreement.');
+                }
+                $v['source_quotation_id']=$source;
+            }
             if ($contract) {
                 $source=filter_var($data['source_quotation_id']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
                 if (!$v['client_name']) throw new InvalidArgumentException('Enter client name.');
@@ -169,7 +185,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
                 $v['terms_accepted']=1;
                 $v['terms_accepted_at']=(new DateTime('now',new DateTimeZone('Asia/Manila')))->format('Y-m-d H:i:s');
             }
-            if ($type==='Rental Quotation') {
+            if ($rental) {
                 $v['event_type']='Other';
                 $v['rental_type']=dbProjectText($data,'rental_type',10);
                 if (!in_array($v['rental_type'],['Pickup','Delivery'],true)) throw new InvalidArgumentException('Select pickup or delivery.');
@@ -198,7 +214,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
                 dbProjectQuery("INSERT INTO projects ($cols) VALUES ($marks)",array_values($v));
                 $id=$conn->insert_id;
             }
-            if (($catering || $type==='Rental Quotation') && empty($old['quotation_number'])) dbProjectQuery('UPDATE projects SET quotation_number=? WHERE id=?',[sprintf($contract?'LVC-%s-%03d':'LVQ-%s-%03d',substr($v['quote_date'],0,4),$id),$id]);
+            if (($catering || $rental) && empty($old['quotation_number'])) dbProjectQuery('UPDATE projects SET quotation_number=? WHERE id=?',[sprintf($agreement?'LVA-%s-%03d':($contract?'LVC-%s-%03d':'LVQ-%s-%03d'),substr($v['quote_date'],0,4),$id),$id]);
             $conn->commit(); $transaction=false;
         } else throw new InvalidArgumentException('Invalid action.');
         if ($json) dbProjectReply(['success'=>true,'id'=>$id]);

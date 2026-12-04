@@ -27,3 +27,9 @@ if ($isAdmin) {
     $result=$conn->query("SELECT q.id,q.project_name,q.quotation_number FROM projects q WHERE q.project_type='Catering Quotation' AND q.terms_accepted=1 AND q.status<>'Cancelled' AND NOT EXISTS (SELECT 1 FROM projects a WHERE a.source_quotation_id=q.id) ORDER BY q.start_date DESC,q.id DESC");
     while ($r=$result->fetch_assoc()) $projectConfig['contractSources'][]=$r;
 }
+
+$projectConfig['rentalSources']=[];
+if ($isAdmin) {
+    $result=$conn->query("SELECT q.id,q.project_name,q.quotation_number FROM projects q WHERE q.project_type='Rental Quotation' AND q.terms_accepted=1 AND q.status<>'Cancelled' AND NOT EXISTS (SELECT 1 FROM projects a WHERE a.source_quotation_id=q.id) ORDER BY q.start_date DESC,q.id DESC");
+    while ($r=$result->fetch_assoc()) $projectConfig['rentalSources'][]=$r;
+}

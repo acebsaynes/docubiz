@@ -200,7 +200,7 @@ try {
             u.full_name AS recipient_name
          FROM projects p
          INNER JOIN users u ON u.id = p.user_id
-         WHERE NOT EXISTS (SELECT 1 FROM projects linked_contract WHERE linked_contract.source_quotation_id=p.id AND linked_contract.project_type='Catering Contract of Agreement')
+         WHERE NOT EXISTS (SELECT 1 FROM projects linked_contract WHERE linked_contract.source_quotation_id=p.id AND linked_contract.project_type IN ('Catering Contract of Agreement','Rental Service Agreement'))
            AND p.start_date IS NOT NULL
            AND p.start_date BETWEEN ? AND ?
            AND LOWER(COALESCE(p.status, '')) NOT IN ('completed', 'cancelled')"
