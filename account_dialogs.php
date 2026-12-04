@@ -44,13 +44,18 @@
   <?php if ($hasPhoto): ?><form method="post" action="settings.php" class="account-actions"><?php accountCsrf(); ?><input type="hidden" name="action" value="remove_photo"><button type="submit" class="btn-change-pass">Remove Photo</button></form><?php endif; ?>
 </dialog>
 <?php endif; ?>
+<script src="record_confirmation.js?v=<?= substr(hash_file('sha256', __DIR__.'/record_confirmation.js'),0,12) ?>"></script>
 <script>
 (() => {
   document.querySelectorAll('[data-account-dialog]').forEach(button => button.addEventListener('click', () => {
     const dialog = document.getElementById(button.dataset.accountDialog);
     if (dialog && !dialog.open) dialog.showModal();
   }));
-  document.querySelectorAll('[data-account-close]').forEach(button => button.addEventListener('click', () => button.closest('dialog').close()));
+  const discard = dialog => DocubizConfirm.ask('Discard changes?','All unsaved account changes will be lost.','Discard',()=>dialog.close());
+  document.querySelectorAll('[data-account-close]').forEach(button => button.addEventListener('click', () => discard(button.closest('dialog'))));
+  document.querySelectorAll('.account-dialog').forEach(dialog=>dialog.addEventListener('cancel',e=>{e.preventDefault();if(!DocubizConfirm.isOpen())discard(dialog);}));
+  const prompts={personal:['Save changes?','Are you sure you want to update your personal information?','Save Changes'],address:['Save changes?','Are you sure you want to update your address?','Save Changes'],password:['Change password?','Are you sure you want to change your account password?','Change Password'],photo:['Save profile photo?','Are you sure you want to save this profile photo?','Save Photo'],remove_photo:['Remove profile photo?','Your current profile photo will be removed.','Remove Photo']};
+  document.querySelectorAll('.account-dialog form').forEach(form=>DocubizConfirm.guardForm(form,()=>prompts[form.elements.action.value]||null));
   document.querySelectorAll('.account-dialog').forEach(dialog => dialog.addEventListener('close', () => {
     dialog.querySelectorAll('form').forEach(form => form.reset());
   }));

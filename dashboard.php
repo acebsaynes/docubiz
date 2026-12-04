@@ -1078,7 +1078,7 @@ if (count($nameParts) >= 2) {
                         <form
                           method="POST"
                           action="dashboard.php"
-                          onsubmit="return confirm('Delete this task?');"
+                          data-confirm-task-delete onsubmit="if (this.dataset.docubizGuard !== '1') return false;"
                         >
                           <input type="hidden" name="task_action" value="delete_task">
                           <input
@@ -1149,5 +1149,7 @@ function showScheduleDate(day){const date=day.dataset.scheduleDate,entry=schedul
 document.querySelectorAll('[data-schedule-date]').forEach(day=>{day.onclick=()=>showScheduleDate(day);day.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();showScheduleDate(day);}};});document.getElementById('scheduleDayClose').onclick=()=>scheduleDialog.close();
 </script>
 <?php require __DIR__.'/notification_panel.php'; ?>
+<script src="record_confirmation.js?v=<?= substr(hash_file('sha256', __DIR__.'/record_confirmation.js'),0,12) ?>"></script>
+<script>document.querySelectorAll('form[data-confirm-task-delete]').forEach(f=>DocubizConfirm.guardForm(f,()=>['Delete task?','This personal task will be permanently deleted.','Delete']));</script>
 </body>
 </html>

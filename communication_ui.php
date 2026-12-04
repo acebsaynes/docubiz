@@ -17,4 +17,5 @@
 <section class="comm-feed" aria-label="<?= $communicationPage==='documents'?'Uploaded documents':'Shared updates' ?>"></section>
 </div>
 <script src="emoji_keyboard.js?v=<?= filemtime(__DIR__.'/emoji_keyboard.js') ?>" defer></script>
+<script src="record_confirmation.js?v=<?= substr(hash_file('sha256', __DIR__.'/record_confirmation.js'),0,12) ?>"></script>
 <script src="communication.js?v=<?= filemtime(__DIR__.'/communication.js') ?>" defer></script>

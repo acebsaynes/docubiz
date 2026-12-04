@@ -542,7 +542,7 @@ body {
     <button type="button" class="btn-action" id="clearFilter" style="display:inline-flex; margin-left:5px;">Clear Filter</button>
 </div>
 
-<form method="post" id="bulkDeleteForm" onsubmit="return confirm('Delete all selected staff records? This cannot be undone.');">
+<form method="post" id="bulkDeleteForm" onsubmit="if (this.dataset.docubizGuard !== '1') return false;">
     <input type="hidden" name="action" value="delete_selected">
     <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:12px;">
         <span id="selectionCount" style="font-size:.8rem; color:#718096;">Select staff members using the checkboxes.</span>
@@ -645,7 +645,7 @@ body {
         </div>
         <div class="form-actions">
             <button type="button" class="form-btn save" onclick="openEditModal()">Edit Staff</button>
-            <form method="post" id="deleteStaffForm" onsubmit="return confirm('Are you sure you want to delete this staff member? This cannot be undone.');">
+            <form method="post" id="deleteStaffForm" onsubmit="if (this.dataset.docubizGuard !== '1') return false;">
                 <input type="hidden" name="action" value="delete">
                 <input type="hidden" name="id" id="deleteStaffId">
                 <button type="submit" class="form-btn delete">Delete Staff</button>
@@ -881,26 +881,12 @@ tableBody.addEventListener("change", event => {
     }
 });
 
-/* Ensure bulk delete sends only selected record IDs. */
-bulkDeleteForm.addEventListener("submit", event => {
-    bulkDeleteForm.querySelectorAll('input[name="selected_ids[]"]').forEach(input => {
-        input.remove();
-    });
-
-    const checked = tableBody.querySelectorAll(".staff-checkbox:checked");
-    if (!checked.length) {
+/* Checked inputs already have selected_ids[] names and belong to this form. */
+bulkDeleteForm.addEventListener('submit', event => {
+    if (!tableBody.querySelector('.staff-checkbox:checked')) {
         event.preventDefault();
-        alert("Please select at least one staff member.");
-        return;
+        alert('Please select at least one staff member.');
     }
-
-    checked.forEach(checkbox => {
-        const hidden = document.createElement("input");
-        hidden.type = "hidden";
-        hidden.name = "selected_ids[]";
-        hidden.value = checkbox.value;
-        bulkDeleteForm.appendChild(hidden);
-    });
 });
 
 function openDetails(row) {
@@ -961,7 +947,10 @@ function openEditModal() {
 }
 
 function closeFormModal() {
-    document.getElementById("staffFormModal").classList.remove("active");
+    const editor=document.getElementById("staffFormModal");
+    if(!editor.classList.contains('active'))return;
+    if(document.getElementById('formAction').value==='edit') DocubizConfirm.ask('Discard changes?','All unsaved staff changes will be lost.','Discard',()=>editor.classList.remove('active'));
+    else editor.classList.remove('active');
 }
 
 function messageStaff() {
@@ -979,19 +968,25 @@ function messageStaff() {
 document.querySelectorAll(".modal-overlay").forEach(modal => {
     modal.addEventListener("click", event => {
         if (event.target === modal) {
-            modal.classList.remove("active");
+            if(modal.id==="staffFormModal") closeFormModal(); else modal.classList.remove("active");
         }
     });
 });
 
 document.addEventListener("keydown", event => {
-    if (event.key === "Escape") {
+    if (event.key === "Escape" && !DocubizConfirm.isOpen()) {
         closeModal();
         closeFormModal();
     }
 });
 
 updateTable();
+</script>
+<script src="record_confirmation.js?v=<?= substr(hash_file('sha256', __DIR__.'/record_confirmation.js'),0,12) ?>"></script>
+<script>
+DocubizConfirm.guardForm(document.getElementById('staffForm'),()=>document.getElementById('formAction').value==='edit'?['Save changes?','Are you sure you want to update this staff member?','Save Changes']:null);
+DocubizConfirm.guardForm(document.getElementById('bulkDeleteForm'),()=>['Delete staff records?',`Permanently delete ${document.querySelectorAll('.staff-checkbox:checked').length} selected staff member(s)? This cannot be undone.`,'Delete']);
+DocubizConfirm.guardForm(document.getElementById('deleteStaffForm'),()=>['Delete staff member?','This staff record will be permanently deleted. This cannot be undone.','Delete']);
 </script>
 <?php require __DIR__.'/notification_panel.php'; ?>
 </body>

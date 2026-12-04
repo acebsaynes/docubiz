@@ -1130,7 +1130,7 @@ function entryTime($time) { return $time ? date('g:i A', strtotime($time)) : 'Ti
   <div class="db-actions">
     <button type="button" class="db-outline" id="calendarCloseDetailsBottom">Close</button>
     <button type="button" class="db-next" id="calendarEditEvent" hidden>Edit Event</button>
-      <form method="POST" id="calendarDeleteEvent" hidden>
+      <form method="POST" id="calendarDeleteEvent" hidden onsubmit="if (this.dataset.docubizGuard !== '1') return false;">
         <input type="hidden" name="csrf" value="<?= calendarEscape($_SESSION['calendar_csrf']) ?>">
         <input type="hidden" name="form_action" value="delete_event">
         <input type="hidden" name="event_id" id="calendarDeleteId">
@@ -1139,6 +1139,7 @@ function entryTime($time) { return $time ? date('g:i A', strtotime($time)) : 'Ti
   </div>
 </dialog>
 <?php require __DIR__ . '/project_modal.php'; ?>
+<script src="record_confirmation.js?v=<?= substr(hash_file('sha256', __DIR__.'/record_confirmation.js'),0,12) ?>"></script>
 <script>
   const openModalBtn = document.getElementById('openModalBtn');
   const closeModalBtn = document.getElementById('closeModalBtn');
@@ -1189,9 +1190,11 @@ function entryTime($time) { return $time ? date('g:i A', strtotime($time)) : 'Ti
   }
   openModalBtn?.addEventListener('click', openAddModal);
   if(new URLSearchParams(location.search).get('add')==='1' && !modalOverlay.classList.contains('active')) openAddModal();
-  closeModalBtn?.addEventListener('click', () => modalOverlay.classList.remove('active'));
-  modalOverlay?.addEventListener('click', e => { if (e.target === modalOverlay) modalOverlay.classList.remove('active'); });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') modalOverlay?.classList.remove('active'); });
+  function closeEventEditor(){if(!modalOverlay.classList.contains('active'))return; if(formAction.value==='update_event') DocubizConfirm.ask('Discard changes?','All unsaved event changes will be lost.','Discard',()=>modalOverlay.classList.remove('active'));else modalOverlay.classList.remove('active');}
+  closeModalBtn?.addEventListener('click', closeEventEditor);
+  modalOverlay?.addEventListener('click', e => { if (e.target === modalOverlay) closeEventEditor(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !DocubizConfirm.isOpen()) closeEventEditor(); });
+  DocubizConfirm.guardForm(eventForm,()=>formAction.value==='update_event'?['Save changes?','Are you sure you want to update this event?','Update Event']:null);
   const eventDetailsDialog = document.getElementById('calendarEventDetails');
   let currentEvent = null;
   function displayTime(value) {
@@ -1225,7 +1228,9 @@ function entryTime($time) { return $time ? date('g:i A', strtotime($time)) : 'Ti
   document.getElementById('calendarCloseDetails').onclick = () => eventDetailsDialog.close();
   document.getElementById('calendarCloseDetailsBottom').onclick = () => eventDetailsDialog.close();
   document.getElementById('calendarEditEvent')?.addEventListener('click', () => { if(currentEvent?.can_edit === true){ eventDetailsDialog.close(); openEditModal(currentEvent); } });
-  document.getElementById('calendarDeleteEvent')?.addEventListener('submit', e => { if(currentEvent?.can_edit !== true || !confirm('Delete this event? This cannot be undone.')) e.preventDefault(); });
+  const eventDeleteForm = document.getElementById('calendarDeleteEvent');
+  eventDeleteForm?.addEventListener('submit', e => { if(currentEvent?.can_edit !== true) e.preventDefault(); });
+  DocubizConfirm.guardForm(eventDeleteForm,()=>['Delete event?','This event will be permanently deleted. This cannot be undone.','Delete']);
   function searchEvents() {
     const searchValue = eventSearch.value.trim().toLowerCase();
     document.querySelectorAll('.event-badge').forEach(function(badge) {

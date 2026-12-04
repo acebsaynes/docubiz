@@ -625,6 +625,7 @@ document.getElementById('confirmCancel').onclick=closeConfirm;
 document.getElementById('confirmProceed').onclick=()=>{const callback=pending;closeConfirm();if(callback)callback();};
 confirmModal.addEventListener('click',e=>{if(e.target===confirmModal)closeConfirm();});
 bulkDeleteForm.addEventListener('submit',e=>{e.preventDefault(); const n=tableBody.querySelectorAll('.inventory-checkbox:checked').length;if(n)confirmAction('Delete inventory items?',`Permanently delete ${n} selected item(s)? This action cannot be undone.`,'Delete',()=>HTMLFormElement.prototype.submit.call(bulkDeleteForm));});
+form.addEventListener('submit',e=>{if(form.elements.action.value!=='edit_item')return;e.preventDefault();confirmAction('Save changes?','Are you sure you want to update this inventory item?','Save Changes',()=>{if(form.reportValidity())HTMLFormElement.prototype.submit.call(form);});});
 function openEditor(row){form.reset();form.elements.action.value=row?'edit_item':'add_item';form.elements.id.value=row?row.dataset.id:'';
  document.getElementById('inventoryTitle').textContent=row?'Edit Item':'Add Item';
  const map={product_name:'name',category:'category',description:'description',unit:'unit',quantity:'qty',location:'location',supply_date:'date'};

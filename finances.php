@@ -780,7 +780,7 @@ $tabLabels = ['general'=>'General Ledger','sales'=>'Sales Ledger','purchase'=>'P
               <?php foreach ($detailItems as $item): ?><tr><td><?php echo finance_h($item['code'] !== '' ? $item['code'] : '—'); ?></td><td><?php echo finance_h($item['name']); ?></td><td><?php echo finance_money($item['price']); ?></td><td><?php echo rtrim(rtrim(number_format($item['qty'], 2), '0'), '.'); ?></td><td><?php echo finance_money($item['total']); ?></td></tr><?php endforeach; ?>
               <tr><td colspan="4" style="text-align:right;">Total</td><td><?php echo finance_money($detailTotal); ?></td></tr>
             </tbody></table>
-            <div style="display:flex;justify-content:flex-end;padding:14px 20px;"><form method="post" onsubmit="return confirm('Delete this ledger and all its line items? This cannot be undone.');"><input type="hidden" name="csrf_token" value="<?php echo finance_h($csrfToken); ?>"><input type="hidden" name="form_action" value="delete_ledger"><input type="hidden" name="ledger_id" value="<?php echo (int)$selectedLedger['id']; ?>"><button class="finance-action danger" type="submit">Delete Ledger</button></form></div>
+            <div style="display:flex;justify-content:flex-end;padding:14px 20px;"><form method="post" data-confirm-ledger-delete onsubmit="if (this.dataset.docubizGuard !== '1') return false;"><input type="hidden" name="csrf_token" value="<?php echo finance_h($csrfToken); ?>"><input type="hidden" name="form_action" value="delete_ledger"><input type="hidden" name="ledger_id" value="<?php echo (int)$selectedLedger['id']; ?>"><button class="finance-action danger" type="submit">Delete Ledger</button></form></div>
           </div>
           <?php else: ?><div class="invoice-card"><div class="finance-empty">Select a record above to view its details, or create a new ledger.</div></div><?php endif; ?>
         <?php endif; ?>
@@ -836,5 +836,7 @@ $tabLabels = ['general'=>'General Ledger','sales'=>'Sales Ledger','purchase'=>'P
     })();
   </script>
 <?php require __DIR__.'/notification_panel.php'; ?>
+<script src="record_confirmation.js?v=<?= substr(hash_file('sha256', __DIR__.'/record_confirmation.js'),0,12) ?>"></script>
+<script>document.querySelectorAll('form[data-confirm-ledger-delete]').forEach(f=>DocubizConfirm.guardForm(f,()=>['Delete ledger?','This ledger and all its line items will be permanently deleted. This cannot be undone.','Delete']));</script>
 </body>
 </html>

@@ -35,7 +35,9 @@
    const ids=[...selected].map(Number);if(!ids.length||deleting||busy)return;
    if(ids.length>500){say('Select no more than 500 files at a time.');return;}
    if(!records.filter(r=>selected.has(r.id)).every(r=>r.canDelete)){say('Deselect files you do not have permission to delete.');return;}
-   if(!confirm(`Permanently delete ${ids.length} selected file(s) for everyone?`))return;
+   if(!window.DocubizConfirm?.request){say('Confirmation is unavailable. Refresh the page and try again.');return;}
+   if(!await window.DocubizConfirm.request('Delete documents?',`Permanently delete ${ids.length} selected file(s) for everyone? This cannot be undone.`,'Delete'))return;
+   if(deleting||busy)return;
    deleting=true;updateSelection();try{const d=new FormData();d.append('csrf',config.csrf);d.append('action','delete_files');d.append('file_ids',JSON.stringify(ids));await api('delete_files',d);say('Selected files deleted.');await load();}catch(e){say(e.message);}finally{deleting=false;updateSelection();}
   });del.className='doc-delete';selectionBar.append(count,clear,del);
   const wrap=make('div',undefined,'doc-table-scroll'),table=make('table',undefined,'doc-table'),thead=make('thead'),head=make('tr'),allCell=make('th'),selectAll=make('input');selectAll.type='checkbox';selectAll.setAttribute('aria-label','Select all visible documents');allCell.append(selectAll);head.append(allCell);['File Name','File Type','Created By','Shared To','Published'].forEach(x=>{const h=make('th',x);h.scope='col';head.append(h);});thead.append(head);const tbody=make('tbody');table.append(thead,tbody);wrap.append(table);const pager=make('div',undefined,'doc-pagination'),previous=button('‹',()=>{currentPage--;render();}),next=button('›',()=>{currentPage++;render();});pager.setAttribute('role','navigation');pager.setAttribute('aria-label','Documents pagination');previous.setAttribute('aria-label','Previous page');next.setAttribute('aria-label','Next page');card.append(toolbar,filters,selectionBar,wrap,pager);feed.append(card);
