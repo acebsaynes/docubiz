@@ -5,6 +5,7 @@ if (!isset($_SESSION["user_id"])) {
     exit;
 }
 require_once "db.php";
+require_once __DIR__."/rental_stock.php";
 if (!isset($conn) || !($conn instanceof mysqli)) {
     http_response_code(500);
     exit("Database connection is unavailable. Please check db.php.");
@@ -23,6 +24,13 @@ $account = $roleStmt->get_result()->fetch_assoc(); $roleStmt->close();
 if (!$account) { http_response_code(403); exit("Account unavailable."); }
 $isAdmin = $account['role'] === 'admin';
 $displayRole = $isAdmin ? "Admin Staff" : "User";
+// Refresh calculated quantities without disturbing selection or open edit dialogs.
+if ($_SERVER['REQUEST_METHOD']==='GET' && ($_GET['stock']??'')==='1') {
+    header('Content-Type: application/json; charset=utf-8'); header('Cache-Control: private, no-store');
+    try { echo json_encode(rsSnapshot($conn),JSON_INVALID_UTF8_SUBSTITUTE|JSON_THROW_ON_ERROR); }
+    catch(Throwable $e){error_log($e->getMessage());http_response_code(503);echo json_encode(['error'=>'Rental availability unavailable.']);}
+    exit;
+}
 if (empty($_SESSION['inventory_csrf'])) $_SESSION['inventory_csrf'] = bin2hex(random_bytes(32));
 $csrf = $_SESSION['inventory_csrf'];
 $categories = ["Baking Supplies", "Beverages", "Condiments", "Dairy", "Dry Goods", "Meat & Poultry"];
@@ -98,10 +106,11 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && ($_POST["action"] ?? "") === "delet
     }
 
     $stmt->bind_param($types, ...$ids);
-    $ok = $stmt->execute();
+    try { $ok = $stmt->execute(); $deleteError=$stmt->errno; }
+    catch(Throwable $e){$ok=false;$deleteError=(int)$e->getCode();error_log($e->getMessage());}
     $stmt->close();
-
-    header("Location: inventory.php?message=" . urlencode($ok ? "Selected items deleted." : "Unable to delete selected items."));
+    $deleteMessage=$ok?"Selected items deleted.":($deleteError===1451?"Cannot delete linked inventory. Remove its rental links in Rental Inventory Links first.":"Unable to delete selected items.");
+    header("Location: inventory.php?message=" . urlencode($deleteMessage));
     exit;
 }
 
@@ -117,6 +126,8 @@ if ($listQuery) {
     error_log("Inventory list query error: " . $conn->error);
 }
 
+$rentalStock=null;
+try {$rentalStock=rsSnapshot($conn,$inventoryItems);}catch(Throwable $e){error_log($e->getMessage());}
 foreach ($inventoryItems as $item) {
     if ($item['category'] !== '' && !in_array($item['category'],$categories,true)) $categories[]=$item['category'];
     if ($item['location'] !== '' && !in_array($item['location'],$locations,true)) $locations[]=$item['location'];
@@ -213,7 +224,7 @@ body{background:#d8dcdb;color:#333;min-height:100vh}
 @media(max-width:1000px){.content-area{padding:24px 20px}.sidebar{width:60px}.sidebar .menu-item span{display:none}.sidebar .menu-item{justify-content:center;padding:13px 10px}.topbar{flex-wrap:wrap}.search-bar{width:250px}}
 @media(max-width:650px){.topbar{gap:12px}.brand-container{min-width:auto}.search-bar{order:3;width:100%;max-width:none}.topbar-actions{margin-left:auto}.profile-info{display:none}.content-area{padding:20px 12px}.page-title{font-size:1.5rem}.inventory-table-card{padding:12px}.action-buttons{gap:6px}}
 
-.inventory-table{min-width:1050px}.page-link{border:0;background:transparent;cursor:pointer;min-width:32px;height:32px}.page-link:first-child,.page-link:last-child{min-width:44px;height:44px;font-size:24px}.page-link:disabled{cursor:default}.inventory-dialog{max-width:620px;max-height:90vh;overflow:auto}.inventory-fields{display:grid;grid-template-columns:1fr 1fr;gap:12px}.inventory-fields .form-group{margin:0}.inventory-confirm{max-width:420px}.inventory-confirm h2{font-size:21px;color:#202c3d;font-weight:500;margin-bottom:12px}.inventory-confirm p{font-size:13px;line-height:1.6;color:#202c3d}.inventory-confirm #confirmProceed{background:#122b49;color:#fff}#inventoryConfirm{z-index:1100}@media(max-width:550px){.inventory-fields{grid-template-columns:1fr}}
+.inventory-table{min-width:1250px}.inventory-stock-number{font-variant-numeric:tabular-nums;white-space:nowrap}.inventory-stock-shortage[hidden]{display:none}.inventory-stock-shortage{display:block;color:#a52b2b;font-size:.72rem}.rental-stock-notice{font-size:.78rem;line-height:1.6;color:#64748b;margin:0 0 14px}.rental-stock-notice.partial{color:#94651d}.rental-stock-notice.error{color:#a52b2b}.rental-stock-link{text-decoration:none}.page-link{border:0;background:transparent;cursor:pointer;min-width:32px;height:32px}.page-link:first-child,.page-link:last-child{min-width:44px;height:44px;font-size:24px}.page-link:disabled{cursor:default}.inventory-dialog{max-width:620px;max-height:90vh;overflow:auto}.inventory-fields{display:grid;grid-template-columns:1fr 1fr;gap:12px}.inventory-fields .form-group{margin:0}.inventory-confirm{max-width:420px}.inventory-confirm h2{font-size:21px;color:#202c3d;font-weight:500;margin-bottom:12px}.inventory-confirm p{font-size:13px;line-height:1.6;color:#202c3d}.inventory-confirm #confirmProceed{background:#122b49;color:#fff}#inventoryConfirm{z-index:1100}@media(max-width:550px){.inventory-fields{grid-template-columns:1fr}}
 /* Product name and code share one cell, with a readable secondary line. */
 .inventory-table td.inventory-product-cell{min-width:185px;line-height:1.45}
 .inventory-table .inventory-product-name{display:block;font-weight:500;overflow-wrap:break-word}
@@ -265,6 +276,7 @@ body{background:#d8dcdb;color:#333;min-height:100vh}
 <div class="page-header">
   <h1 class="page-title">Inventory</h1>
   <div class="action-buttons">
+    <?php if ($isAdmin): ?><a class="btn-action rental-stock-link" href="rental_inventory_mapping.php">Rental Inventory Links</a><?php endif; ?>
     <button class="btn-action" id="sortButton" type="button">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
       Sort
@@ -285,6 +297,8 @@ body{background:#d8dcdb;color:#333;min-height:100vh}
 <?php if ($message !== ""): ?><div class="notice-box"><?= inventoryEscape($message) ?></div><?php endif; ?>
 
 <div class="inventory-table-card">
+  <p id="rentalStockNotice" class="rental-stock-notice" role="status">Loading rental availability…</p>
+  <noscript><p class="rental-stock-notice">Reload the page to refresh scheduled stock quantities.</p></noscript>
   <div class="filter-area" id="filterArea">
     <div class="filter-group">
       <label for="categoryFilter">Category:</label>
@@ -334,7 +348,7 @@ body{background:#d8dcdb;color:#333;min-height:100vh}
           <th>Product Name</th>
           <th>Category</th>
           <th>Description</th><th>Unit</th>
-          <th>Quantity</th>
+          <th>Total Quantity</th><th id="stockUseHeading">In Use (Rental)</th><th id="stockAvailableHeading">Available</th>
           <th>Supply History</th>
           <th>Location</th><?php if ($isAdmin): ?><th>Actions</th><?php endif; ?>
         </tr>
@@ -359,7 +373,10 @@ body{background:#d8dcdb;color:#333;min-height:100vh}
           </td>
           <td><?= inventoryEscape(strtoupper($item["category"])) ?></td>
           <td><?= inventoryEscape($item["description"] ?: "—") ?></td><td><?= inventoryEscape($item["unit"] ?: "—") ?></td>
-          <td><?= $item["quantity"] === null ? inventoryEscape($item["quantity_note"] === "Blank" || !$item["quantity_note"] ? "Unconfirmed" : $item["quantity_note"]) : inventoryEscape($item["quantity"]) ?></td>
+          <td data-stock="total" class="inventory-stock-number"><?= $item["quantity"] === null ? inventoryEscape($item["quantity_note"] === "Blank" || !$item["quantity_note"] ? "Unconfirmed" : $item["quantity_note"]) : inventoryEscape($item["quantity"]) ?></td>
+          <?php $rs=$rentalStock['stock'][(int)$item['id']]??null; ?>
+          <td class="inventory-stock-number" data-stock="in_use"><?= $rs===null?'—':(int)$rs['in_use'] ?></td>
+          <td class="inventory-stock-number" data-stock="available"><span><?= $rs===null||$rs['available']===null?'—':(int)$rs['available'] ?></span><small class="inventory-stock-shortage" <?= empty($rs['shortage'])?'hidden':'' ?>><?= !empty($rs['shortage'])?'Short by '.(int)$rs['shortage']:'' ?></small></td>
           <td class="inventory-supply-date"><?= !empty($item["supply_date"]) ? inventoryEscape(date("Y-m-d H:i:s", strtotime($item["supply_date"]))) : "—" ?></td>
           <td><?= inventoryEscape($item["location"] ?: "—") ?></td><?php if ($isAdmin): ?><td><button type="button" class="btn-action edit-inventory">Edit</button></td><?php endif; ?>
         </tr>
@@ -379,7 +396,7 @@ body{background:#d8dcdb;color:#333;min-height:100vh}
 <?php foreach (['product_name'=>['Product Name',150],'category'=>['Category',100],'description'=>['Description',255],'unit'=>['Unit',30],'location'=>['Location',100]] as $key=>$field): ?>
 <div class="form-group"><label for="inv_<?= $key ?>"><?= $field[0] ?></label><input class="form-control" id="inv_<?= $key ?>" name="<?= $key ?>" maxlength="<?= $field[1] ?>" <?= in_array($key,['product_name','category'])?'required':'' ?> <?= $key==='category'?'list="inventoryCategories"':($key==='location'?'list="inventoryLocations"':'') ?>></div>
 <?php endforeach; ?>
-<div class="form-group"><label for="inv_quantity">Quantity</label><input type="number" class="form-control" id="inv_quantity" name="quantity" min="0" max="2147483647" step="1" placeholder="Unknown if blank"></div>
+<div class="form-group"><label for="inv_quantity">Total Quantity</label><input type="number" class="form-control" id="inv_quantity" name="quantity" min="0" max="2147483647" step="1" placeholder="Unknown if blank"></div>
 <div class="form-group"><label for="inv_supply_date">Supply date</label><input type="date" class="form-control" id="inv_supply_date" name="supply_date"></div>
 </div><datalist id="inventoryCategories"><?php foreach($categories as $cat): ?><option value="<?= inventoryEscape($cat) ?>"><?php endforeach; ?></datalist><datalist id="inventoryLocations"><?php foreach($locations as $loc): ?><option value="<?= inventoryEscape($loc) ?>"><?php endforeach; ?></datalist>
 <div class="modal-footer"><button type="button" class="btn-modal-cancel" id="closeAddItemModal">Cancel</button><button type="submit" class="btn-modal-save">Save Item</button></div></form></div></div></div>
@@ -504,7 +521,7 @@ function renderPage() {
             const text = allRows.length === 0
                 ? "No inventory items yet. Click Add Items to add your first product."
                 : "No inventory items match your search or filter.";
-            emptyRow.innerHTML = '<td colspan="<?= $isAdmin ? 9 : 8 ?>" class="table-empty">' + text + '</td>';
+            emptyRow.innerHTML = '<td colspan="<?= $isAdmin ? 11 : 10 ?>" class="table-empty">' + text + '</td>';
         }
         tableBody.appendChild(emptyRow);
     } else {
@@ -640,6 +657,32 @@ modal.addEventListener('click',e=>{if(e.target===modal)discard();});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(confirmModal.classList.contains('active'))closeConfirm();else if(modal.classList.contains('active'))discard();}});
 
 updateTable();
+/* Refresh on opening/returning to this tab, then every 30 seconds while visible. */
+const stockNotice=document.getElementById('rentalStockNotice');
+function showStock(snapshot){
+    if(!snapshot||!snapshot.stock){
+        stockNotice.className='rental-stock-notice error';stockNotice.textContent='Rental availability unavailable. Check the rental stock migration or reload.';
+        for(const row of allRows){row.querySelector('[data-stock="in_use"]').textContent='—';row.querySelector('[data-stock="available"] span').textContent='—';row.querySelector('.inventory-stock-shortage').hidden=true;}
+        return;
+    }
+    document.getElementById('stockUseHeading').textContent=snapshot.partial?'In Use (Known)':'In Use (Rental)';
+    document.getElementById('stockAvailableHeading').textContent=snapshot.partial?'Available (Estimated)':'Available';
+    stockNotice.className='rental-stock-notice'+(snapshot.partial?' partial':'');
+    const missing=Object.entries(snapshot.unmapped||{}).map(([name,qty])=>`${name} (${qty})`);
+    stockNotice.textContent=`Scheduled stock as of ${snapshot.as_of} (Philippine time) · ${snapshot.active} active rental agreement(s). `+(snapshot.partial?'Partial figures — unmapped or invalid rental lines may change availability. '+(missing.length?'Unlinked: '+missing.join(', ')+'. ':'')+((snapshot.invalid||[]).length?'Review rental agreements with incomplete data. ':''):'Availability is based on scheduled pickup/delivery and return times. ')+(snapshot.partial?'Ask an admin to review rental inventory links.':'');
+    for(const row of allRows){
+        const v=snapshot.stock[row.dataset.id],use=row.querySelector('[data-stock="in_use"]'),cell=row.querySelector('[data-stock="available"]'),available=cell.querySelector('span'),short=cell.querySelector('small');
+        // If the total changed elsewhere, refresh only the stock cells; keep the original row/selection intact.
+        const totalCell=row.querySelector('[data-stock="total"]');
+        if(v&&String(v.total??'')!==row.dataset.qty){row.dataset.qty=String(v.total??'');totalCell.textContent=v.total??'Unconfirmed';}
+        use.textContent=v?v.in_use:'—'; available.textContent=v&&v.available!==null?v.available:'—';short.hidden=!v||!v.shortage;short.textContent=v&&v.shortage?'Short by '+v.shortage:'';
+        if(!v){use.textContent='—';available.textContent='—';}
+    }
+}
+showStock(<?= json_encode($rentalStock,JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_INVALID_UTF8_SUBSTITUTE) ?>);
+let stockBusy=false;
+async function refreshStock(){if(stockBusy||document.hidden)return;stockBusy=true;try{const response=await fetch('inventory.php?stock=1',{cache:'no-store',credentials:'same-origin'});if(!response.ok)throw new Error('Stock request failed');showStock(await response.json());}catch(e){showStock(null);}finally{stockBusy=false;}}
+setInterval(refreshStock,30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshStock();});
 </script>
 <?php require __DIR__.'/notification_panel.php'; ?>
 </body></html>
