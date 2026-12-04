@@ -291,6 +291,57 @@ $avatarInitials = count($nameParts) >= 2
         width: 200px;
       }
     }
+    .sidebar { display: flex; flex-direction: column; }
+    .sidebar-logout {
+      margin-top: auto;
+      position: sticky;
+      bottom: 0;
+      background-color: #122b49;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      width: 100%;
+      border-left: none;
+      border-right: none;
+      border-bottom: none;
+      cursor: pointer;
+      text-align: left;
+    }
+    .logout-dialog {
+      position: fixed;
+      inset: 0;
+      margin: auto;
+      width: min(400px, calc(100% - 32px));
+      border: none;
+      border-radius: 12px;
+      padding: 25px;
+      color: #2d3748;
+      background: #ffffff;
+      box-shadow: 0 4px 15px rgba(0, 0, 0, 0.15);
+    }
+    .logout-dialog::backdrop { background: rgba(18, 43, 73, 0.45); }
+    .logout-dialog h2 { font-size: 1rem; font-weight: 600; margin-bottom: 10px; }
+    .logout-dialog p { font-size: 0.85rem; color: #718096; margin-bottom: 20px; }
+    .logout-dialog .task-form-actions { justify-content: flex-end; }
+    .logout-dialog .task-save-btn { text-decoration: none; }
+    .logout-dialog .task-form-actions {
+      display: flex;
+      gap: 8px;
+    }
+    .logout-dialog .task-save-btn,
+    .logout-dialog .task-cancel-btn {
+      padding: 7px 12px;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 0.76rem;
+    }
+    .logout-dialog .task-save-btn {
+      background: #122b49;
+      color: #ffffff;
+    }
+    .logout-dialog .task-cancel-btn {
+      background: #e2e8f0;
+      color: #2d3748;
+    }
   </style>
 </head>
 <body>
@@ -322,7 +373,6 @@ $avatarInitials = count($nameParts) >= 2
             <span class="user-role"><?php echo htmlspecialchars($displayRole); ?></span>
           </div>
         </div>
-        <a href="logout.php" class="logout-btn">Log Out</a>
       </div>
     </header>
     <div class="main-body">
@@ -378,12 +428,42 @@ $avatarInitials = count($nameParts) >= 2
           <?php endif; ?>
 
         </nav>
+        <button type="button" class="menu-item sidebar-logout" id="sidebarLogoutButton" aria-label="Log Out" title="Log Out" aria-haspopup="dialog">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 17l5-5-5-5"></path><path d="M15 12H3"></path><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"></path></svg>
+          <span>Log Out</span>
+        </button>
       </aside>
       <main class="content-area"><h1 class="page-title">Documents</h1>
 <?php $communicationPage='documents'; require __DIR__.'/communication_ui.php'; ?>
 </main>
     </div>
   </div>
+  <dialog class="logout-dialog" id="logoutDialog" aria-labelledby="logoutDialogTitle" aria-describedby="logoutDialogDescription">
+    <h2 id="logoutDialogTitle">Log Out?</h2>
+    <p id="logoutDialogDescription">Are you sure you want to log out of DocuBiz?</p>
+    <div class="task-form-actions">
+      <button type="button" class="task-cancel-btn" id="stayLoggedInButton" autofocus>Stay</button>
+      <a href="logout.php" class="task-save-btn">Log Out</a>
+    </div>
+  </dialog>
+  <script>
+    (() => {
+      const dialog = document.getElementById('logoutDialog');
+      const trigger = document.getElementById('sidebarLogoutButton');
+      trigger.addEventListener('click', () => dialog.showModal());
+      document.getElementById('stayLoggedInButton').addEventListener('click', () => dialog.close());
+      dialog.addEventListener('close', () => trigger.focus());
+      dialog.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') event.stopPropagation();
+      });
+      dialog.addEventListener('click', (event) => {
+        if (event.target === dialog) {
+          const rect = dialog.getBoundingClientRect();
+          if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
+        }
+      });
+    })();
+  </script>
 <?php require __DIR__.'/notification_panel.php'; ?>
 </body>
 </html>

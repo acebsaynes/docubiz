@@ -6,7 +6,7 @@ $conn = new mysqli(
     "localhost",
     "root",
     "",
-    "docubiz_db"
+    "docubiz"
 );
 
 if ($conn->connect_errno) {

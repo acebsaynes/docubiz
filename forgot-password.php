@@ -39,22 +39,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if ($user) {
 
-            // Generate secure reset token
+            // Remove only expired or already-used tokens.
+            // Valid reset links will remain usable.
+            $cleanupStmt = $conn->prepare(
+                "DELETE FROM password_resets
+                 WHERE user_id = ?
+                 AND (used_at IS NOT NULL OR expires_at <= UTC_TIMESTAMP())"
+            );
+
+            $cleanupStmt->bind_param("i", $user['id']);
+            $cleanupStmt->execute();
+            $cleanupStmt->close();
+
+            // Generate a secure reset token.
             $token = bin2hex(random_bytes(32));
             $tokenHash = hash('sha256', $token);
 
-            // Remove previous unused tokens
-            $deleteStmt = $conn->prepare(
-                "DELETE FROM password_resets
-                 WHERE user_id = ?
-                 AND used_at IS NULL"
-            );
-
-            $deleteStmt->bind_param("i", $user['id']);
-            $deleteStmt->execute();
-            $deleteStmt->close();
-
-            // Save token with a 30-minute expiration using UTC
+            // Save token with a 30-minute UTC expiration.
             $insertStmt = $conn->prepare(
                 "INSERT INTO password_resets
                  (user_id, token_hash, expires_at)
@@ -72,7 +73,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $resetLink = 'http://localhost/docubiz/reset-password.php?token='
                     . urlencode($token);
 
-                // Send reset email
+                // Send reset email.
                 $sent = sendResetEmail(
                     $user['email'],
                     $user['full_name'],
@@ -81,15 +82,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 if (!$sent) {
 
-                    // Remove token if email delivery fails
-                    $cleanup = $conn->prepare(
+                    // Remove token if email delivery fails.
+                    $deleteStmt = $conn->prepare(
                         "DELETE FROM password_resets
                          WHERE token_hash = ?"
                     );
 
-                    $cleanup->bind_param("s", $tokenHash);
-                    $cleanup->execute();
-                    $cleanup->close();
+                    $deleteStmt->bind_param("s", $tokenHash);
+                    $deleteStmt->execute();
+                    $deleteStmt->close();
 
                     error_log("Password reset email could not be sent.");
                 }

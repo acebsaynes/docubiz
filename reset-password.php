@@ -10,6 +10,7 @@ $validToken = false;
 $reset = null;
 
 $token = trim($_POST['token'] ?? $_GET['token'] ?? '');
+$tokenHash = '';
 
 if (strlen($token) !== 64 || !ctype_xdigit($token)) {
 
@@ -20,7 +21,7 @@ if (strlen($token) !== 64 || !ctype_xdigit($token)) {
 
     $tokenHash = hash('sha256', $token);
 
-    // Validate token using UTC time
+    // Validate token using UTC time.
     $stmt = $conn->prepare(
         "SELECT user_id
          FROM password_resets
@@ -50,7 +51,7 @@ if (strlen($token) !== 64 || !ctype_xdigit($token)) {
 }
 
 
-// Process new password
+// Process new password.
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && $validToken) {
 
     $password = $_POST['password'] ?? '';
@@ -73,29 +74,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $validToken) {
             PASSWORD_DEFAULT
         );
 
-        // Start transaction
         $conn->begin_transaction();
 
         try {
 
-            // Consume token only if still valid
-            $useStmt = $conn->prepare(
-                "UPDATE password_resets
-                 SET used_at = UTC_TIMESTAMP()
+            // Lock and recheck the token before using it.
+            $checkStmt = $conn->prepare(
+                "SELECT user_id
+                 FROM password_resets
                  WHERE token_hash = ?
                  AND used_at IS NULL
-                 AND expires_at > UTC_TIMESTAMP()"
+                 AND expires_at > UTC_TIMESTAMP()
+                 LIMIT 1
+                 FOR UPDATE"
             );
 
-            $useStmt->bind_param("s", $tokenHash);
+            $checkStmt->bind_param("s", $tokenHash);
+            $checkStmt->execute();
 
-            if (!$useStmt->execute() || $useStmt->affected_rows !== 1) {
+            $checkResult = $checkStmt->get_result();
+            $currentReset = $checkResult->fetch_assoc();
+
+            $checkStmt->close();
+
+            if (!$currentReset) {
                 throw new Exception('Reset token is no longer valid.');
             }
 
-            $useStmt->close();
-
-            // Update user's password
+            // Update the user's password.
             $updateStmt = $conn->prepare(
                 "UPDATE users
                  SET password = ?
@@ -105,7 +111,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $validToken) {
             $updateStmt->bind_param(
                 "si",
                 $hashedPassword,
-                $reset['user_id']
+                $currentReset['user_id']
             );
 
             if (!$updateStmt->execute() || $updateStmt->affected_rows !== 1) {
@@ -114,10 +120,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $validToken) {
 
             $updateStmt->close();
 
-            // Commit changes
+            // Mark token as used.
+            $useStmt = $conn->prepare(
+                "UPDATE password_resets
+                 SET used_at = UTC_TIMESTAMP()
+                 WHERE token_hash = ?
+                 AND used_at IS NULL"
+            );
+
+            $useStmt->bind_param("s", $tokenHash);
+
+            if (!$useStmt->execute() || $useStmt->affected_rows !== 1) {
+                throw new Exception('Could not mark reset token as used.');
+            }
+
+            $useStmt->close();
+
             $conn->commit();
 
             $validToken = false;
+            $reset = null;
 
             $message = 'Your password has been successfully updated! You can now log in using your new password.';
             $messageType = 'success';
@@ -128,7 +150,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $validToken) {
 
             error_log("Password reset error: " . $e->getMessage());
 
-            $message = 'Something went wrong. Please try again.';
+            $message = 'Something went wrong. Please request a new reset link and try again.';
             $messageType = 'error';
         }
     }

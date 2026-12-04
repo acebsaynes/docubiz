@@ -706,6 +706,57 @@ $tabLabels = ['general'=>'General Ledger','sales'=>'Sales Ledger','purchase'=>'P
     .finance-save { background:#72dbd9; color:#1a365d; }
     .search-bar input { min-width:0; }
     @media (max-width:900px) { .report-grid { grid-template-columns:1fr; } .finance-item-row { grid-template-columns:1fr 1fr; padding:10px 0; border-bottom:1px solid #edf2f7; } .finance-form-grid { grid-template-columns:1fr; } .finance-list-table { min-width:620px; } .ledger-list-card { overflow-x:auto; } }
+    .sidebar { display: flex; flex-direction: column; }
+    .sidebar-logout {
+      margin-top: auto;
+      position: sticky;
+      bottom: 0;
+      background-color: #122b49;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      width: 100%;
+      border-left: none;
+      border-right: none;
+      border-bottom: none;
+      cursor: pointer;
+      text-align: left;
+    }
+    .logout-dialog {
+      position: fixed;
+      inset: 0;
+      margin: auto;
+      width: min(400px, calc(100% - 32px));
+      border: none;
+      border-radius: 12px;
+      padding: 25px;
+      color: #2d3748;
+      background: #ffffff;
+      box-shadow: 0 4px 15px rgba(0, 0, 0, 0.15);
+    }
+    .logout-dialog::backdrop { background: rgba(18, 43, 73, 0.45); }
+    .logout-dialog h2 { font-size: 1rem; font-weight: 600; margin-bottom: 10px; }
+    .logout-dialog p { font-size: 0.85rem; color: #718096; margin-bottom: 20px; }
+    .logout-dialog .task-form-actions { justify-content: flex-end; }
+    .logout-dialog .task-save-btn { text-decoration: none; }
+    .logout-dialog .task-form-actions {
+      display: flex;
+      gap: 8px;
+    }
+    .logout-dialog .task-save-btn,
+    .logout-dialog .task-cancel-btn {
+      padding: 7px 12px;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 0.76rem;
+    }
+    .logout-dialog .task-save-btn {
+      background: #122b49;
+      color: #ffffff;
+    }
+    .logout-dialog .task-cancel-btn {
+      background: #e2e8f0;
+      color: #2d3748;
+    }
 </style>
 </head>
 <body>
@@ -733,7 +784,6 @@ $tabLabels = ['general'=>'General Ledger','sales'=>'Sales Ledger','purchase'=>'P
           <div class="profile-avatar"><?php echo finance_h($avatarInitials); ?></div>
           <div class="profile-info"><span class="user-name"><?php echo finance_h($userName); ?></span><span class="user-role"><?php echo $isAdmin ? 'Admin Staff' : 'User'; ?></span></div>
         </div>
-        <a href="finances.php?logout=true" class="logout-link">Log Out</a>
       </div>
     </header>
     <div class="main-body">
@@ -746,7 +796,12 @@ $tabLabels = ['general'=>'General Ledger','sales'=>'Sales Ledger','purchase'=>'P
         <a href="documents.php" class="menu-item"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg><span>Documents</span></a>
         <?php if ($isAdmin): ?><a href="staff_management.php" class="menu-item"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg><span>Staff Management</span></a><?php endif; ?>
         <a href="finances.php" class="menu-item active"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"></line><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg><span>Finances</span></a>
-      </nav></aside>
+      </nav>
+        <button type="button" class="menu-item sidebar-logout" id="sidebarLogoutButton" aria-label="Log Out" title="Log Out" aria-haspopup="dialog">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 17l5-5-5-5"></path><path d="M15 12H3"></path><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"></path></svg>
+          <span>Log Out</span>
+        </button>
+</aside>
       <main class="content-area">
         <div class="page-header"><h1 class="page-title">Finances</h1><button class="btn-create-ledger" type="button" id="openLedgerModal"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>Create Ledger</button></div>
         <?php if ($successMessage !== ''): ?><div class="finance-status"><?php echo finance_h($successMessage); ?></div><?php endif; ?>
@@ -838,5 +893,31 @@ $tabLabels = ['general'=>'General Ledger','sales'=>'Sales Ledger','purchase'=>'P
 <?php require __DIR__.'/notification_panel.php'; ?>
 <script src="record_confirmation.js?v=<?= substr(hash_file('sha256', __DIR__.'/record_confirmation.js'),0,12) ?>"></script>
 <script>document.querySelectorAll('form[data-confirm-ledger-delete]').forEach(f=>DocubizConfirm.guardForm(f,()=>['Delete ledger?','This ledger and all its line items will be permanently deleted. This cannot be undone.','Delete']));</script>
+  <dialog class="logout-dialog" id="logoutDialog" aria-labelledby="logoutDialogTitle" aria-describedby="logoutDialogDescription">
+    <h2 id="logoutDialogTitle">Log Out?</h2>
+    <p id="logoutDialogDescription">Are you sure you want to log out of DocuBiz?</p>
+    <div class="task-form-actions">
+      <button type="button" class="task-cancel-btn" id="stayLoggedInButton" autofocus>Stay</button>
+      <a href="finances.php?logout=true" class="task-save-btn">Log Out</a>
+    </div>
+  </dialog>
+  <script>
+    (() => {
+      const dialog = document.getElementById('logoutDialog');
+      const trigger = document.getElementById('sidebarLogoutButton');
+      trigger.addEventListener('click', () => dialog.showModal());
+      document.getElementById('stayLoggedInButton').addEventListener('click', () => dialog.close());
+      dialog.addEventListener('close', () => trigger.focus());
+      dialog.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') event.stopPropagation();
+      });
+      dialog.addEventListener('click', (event) => {
+        if (event.target === dialog) {
+          const rect = dialog.getBoundingClientRect();
+          if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
+        }
+      });
+    })();
+  </script>
 </body>
 </html>

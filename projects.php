@@ -392,6 +392,57 @@ body{background-color:#d8dcdb;color:#333;min-height:100vh}
 @media(max-width:650px){.topbar{padding:0 10px}.brand-container{width:auto;gap:8px}.brand-name{font-size:1.1rem}.search-bar{width:130px}.topbar-actions{gap:8px}.profile-info{display:none}.right-sidebar-section{display:flex}.content-area{padding:16px 10px}.projects-card,.card{padding:14px 12px}.project-form-grid{grid-template-columns:1fr}.form-field.full-width{grid-column:auto}.table-filter-bar{align-items:stretch}.table-search-input{max-width:none}.filters-group{justify-content:space-between}.project-tabs{gap:14px}}
 
 .status-cancelled{background:#fce3e3;color:#b23e3e;font-size:.68rem;font-weight:600;padding:3px 10px;border-radius:4px;display:inline-block}.project-title{cursor:pointer}
+.sidebar { display: flex; flex-direction: column; }
+    .sidebar-logout {
+      margin-top: auto;
+      position: sticky;
+      bottom: 0;
+      background-color: #122b49;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      width: 100%;
+      border-left: none;
+      border-right: none;
+      border-bottom: none;
+      cursor: pointer;
+      text-align: left;
+    }
+    .logout-dialog {
+      position: fixed;
+      inset: 0;
+      margin: auto;
+      width: min(400px, calc(100% - 32px));
+      border: none;
+      border-radius: 12px;
+      padding: 25px;
+      color: #2d3748;
+      background: #ffffff;
+      box-shadow: 0 4px 15px rgba(0, 0, 0, 0.15);
+    }
+    .logout-dialog::backdrop { background: rgba(18, 43, 73, 0.45); }
+    .logout-dialog h2 { font-size: 1rem; font-weight: 600; margin-bottom: 10px; }
+    .logout-dialog p { font-size: 0.85rem; color: #718096; margin-bottom: 20px; }
+    .logout-dialog .task-form-actions { justify-content: flex-end; }
+    .logout-dialog .task-save-btn { text-decoration: none; }
+    .logout-dialog .task-form-actions {
+      display: flex;
+      gap: 8px;
+    }
+    .logout-dialog .task-save-btn,
+    .logout-dialog .task-cancel-btn {
+      padding: 7px 12px;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 0.76rem;
+    }
+    .logout-dialog .task-save-btn {
+      background: #122b49;
+      color: #ffffff;
+    }
+    .logout-dialog .task-cancel-btn {
+      background: #e2e8f0;
+      color: #2d3748;
+    }
 </style>
 <link rel="stylesheet" href="project_modal.css?v=<?= substr(hash_file('sha256', __DIR__ . '/project_modal.css'), 0, 12) ?>">
 
@@ -455,7 +506,6 @@ body{background-color:#d8dcdb;color:#333;min-height:100vh}
 
           </div>
 
-          <a href="logout.php" class="logout-btn">Log Out</a>
 
      </div>
 
@@ -550,6 +600,10 @@ body{background-color:#d8dcdb;color:#333;min-height:100vh}
           <?php endif; ?>
 
      </nav>
+        <button type="button" class="menu-item sidebar-logout" id="sidebarLogoutButton" aria-label="Log Out" title="Log Out" aria-haspopup="dialog">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 17l5-5-5-5"></path><path d="M15 12H3"></path><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"></path></svg>
+          <span>Log Out</span>
+        </button>
 
 </aside>
 
@@ -1009,6 +1063,32 @@ applyProjectFilters();
 
 </script>
 
+  <dialog class="logout-dialog" id="logoutDialog" aria-labelledby="logoutDialogTitle" aria-describedby="logoutDialogDescription">
+    <h2 id="logoutDialogTitle">Log Out?</h2>
+    <p id="logoutDialogDescription">Are you sure you want to log out of DocuBiz?</p>
+    <div class="task-form-actions">
+      <button type="button" class="task-cancel-btn" id="stayLoggedInButton" autofocus>Stay</button>
+      <a href="logout.php" class="task-save-btn">Log Out</a>
+    </div>
+  </dialog>
+  <script>
+    (() => {
+      const dialog = document.getElementById('logoutDialog');
+      const trigger = document.getElementById('sidebarLogoutButton');
+      trigger.addEventListener('click', () => dialog.showModal());
+      document.getElementById('stayLoggedInButton').addEventListener('click', () => dialog.close());
+      dialog.addEventListener('close', () => trigger.focus());
+      dialog.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') event.stopPropagation();
+      });
+      dialog.addEventListener('click', (event) => {
+        if (event.target === dialog) {
+          const rect = dialog.getBoundingClientRect();
+          if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
+        }
+      });
+    })();
+  </script>
 <?php require __DIR__.'/notification_panel.php'; ?>
 </body>
 

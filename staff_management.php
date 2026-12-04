@@ -455,6 +455,57 @@ body {
     .message-btn { position: static; margin-left: auto; }
     .form-grid, .modal-grid-info { grid-template-columns: 1fr; }
 }
+    .sidebar { display: flex; flex-direction: column; }
+    .sidebar-logout {
+      margin-top: auto;
+      position: sticky;
+      bottom: 0;
+      background-color: #122b49;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      width: 100%;
+      border-left: none;
+      border-right: none;
+      border-bottom: none;
+      cursor: pointer;
+      text-align: left;
+    }
+    .logout-dialog {
+      position: fixed;
+      inset: 0;
+      margin: auto;
+      width: min(400px, calc(100% - 32px));
+      border: none;
+      border-radius: 12px;
+      padding: 25px;
+      color: #2d3748;
+      background: #ffffff;
+      box-shadow: 0 4px 15px rgba(0, 0, 0, 0.15);
+    }
+    .logout-dialog::backdrop { background: rgba(18, 43, 73, 0.45); }
+    .logout-dialog h2 { font-size: 1rem; font-weight: 600; margin-bottom: 10px; }
+    .logout-dialog p { font-size: 0.85rem; color: #718096; margin-bottom: 20px; }
+    .logout-dialog .task-form-actions { justify-content: flex-end; }
+    .logout-dialog .task-save-btn { text-decoration: none; }
+    .logout-dialog .task-form-actions {
+      display: flex;
+      gap: 8px;
+    }
+    .logout-dialog .task-save-btn,
+    .logout-dialog .task-cancel-btn {
+      padding: 7px 12px;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 0.76rem;
+    }
+    .logout-dialog .task-save-btn {
+      background: #122b49;
+      color: #ffffff;
+    }
+    .logout-dialog .task-cancel-btn {
+      background: #e2e8f0;
+      color: #2d3748;
+    }
 </style>
 </head>
 
@@ -489,7 +540,6 @@ body {
                 <span class="user-role">Admin Staff</span>
             </div>
         </div>
-        <a href="logout.php" class="logout-link">Log Out</a>
     </div>
 </header>
 
@@ -505,6 +555,11 @@ body {
     <a href="staff_management.php" class="menu-item active"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span>Staff Management</span></a>
     <a href="finances.php" class="menu-item"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg><span>Finances</span></a>
 </nav>
+        <button type="button" class="menu-item sidebar-logout" id="sidebarLogoutButton" aria-label="Log Out" title="Log Out" aria-haspopup="dialog">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 17l5-5-5-5"></path><path d="M15 12H3"></path><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"></path></svg>
+          <span>Log Out</span>
+        </button>
+
 </aside>
 
 <main class="content-area">
@@ -988,6 +1043,32 @@ DocubizConfirm.guardForm(document.getElementById('staffForm'),()=>document.getEl
 DocubizConfirm.guardForm(document.getElementById('bulkDeleteForm'),()=>['Delete staff records?',`Permanently delete ${document.querySelectorAll('.staff-checkbox:checked').length} selected staff member(s)? This cannot be undone.`,'Delete']);
 DocubizConfirm.guardForm(document.getElementById('deleteStaffForm'),()=>['Delete staff member?','This staff record will be permanently deleted. This cannot be undone.','Delete']);
 </script>
+  <dialog class="logout-dialog" id="logoutDialog" aria-labelledby="logoutDialogTitle" aria-describedby="logoutDialogDescription">
+    <h2 id="logoutDialogTitle">Log Out?</h2>
+    <p id="logoutDialogDescription">Are you sure you want to log out of DocuBiz?</p>
+    <div class="task-form-actions">
+      <button type="button" class="task-cancel-btn" id="stayLoggedInButton" autofocus>Stay</button>
+      <a href="logout.php" class="task-save-btn">Log Out</a>
+    </div>
+  </dialog>
+  <script>
+    (() => {
+      const dialog = document.getElementById('logoutDialog');
+      const trigger = document.getElementById('sidebarLogoutButton');
+      trigger.addEventListener('click', () => dialog.showModal());
+      document.getElementById('stayLoggedInButton').addEventListener('click', () => dialog.close());
+      dialog.addEventListener('close', () => trigger.focus());
+      dialog.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') event.stopPropagation();
+      });
+      dialog.addEventListener('click', (event) => {
+        if (event.target === dialog) {
+          const rect = dialog.getBoundingClientRect();
+          if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
+        }
+      });
+    })();
+  </script>
 <?php require __DIR__.'/notification_panel.php'; ?>
 </body>
 </html>
