@@ -282,6 +282,7 @@ body{background:#d8dcdb;color:#333;min-height:100vh}
       color: #2d3748;
     }
 </style>
+<?php require __DIR__.'/appearance_head.php'; ?>
 </head>
 <body>
 <div class="app-layout">

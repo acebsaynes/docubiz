@@ -979,6 +979,7 @@ function entryTime($time) { return $time ? date('g:i A', strtotime($time)) : 'Ti
       }
     }
   </style>
+<?php require __DIR__.'/appearance_head.php'; ?>
 </head>
 <body>
 <div class="app-layout">

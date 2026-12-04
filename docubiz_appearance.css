@@ -1,0 +1,28 @@
+/* Light mode intentionally leaves the existing page palette unchanged. */
+html[data-db-theme="dark"] { color-scheme:dark; --db-bg:#111827; --db-surface:#1e293b; --db-raised:#263548; --db-text:#e2e8f0; --db-muted:#a8b8cb; --db-border:#40516a; --db-accent:#72dbd9; }
+html[data-db-theme="dark"] body, html[data-db-theme="dark"] .content-area { background:var(--db-bg)!important; color:var(--db-text)!important; }
+html[data-db-theme="dark"] :is(.card,.settings-card,.theme-option-box,.metric-card,.projects-card,.calendar-card,.full-calendar-card,.inventory-table-card,.documents-table-card,.staff-table-card,.ledger-list-card,.report-card,.invoice-card,.ledger-pill,.report-metric,.report-ring-inner,.post-box,.task-add-form,.messages-container,.chat-sidebar,.chat-main,.chat-header,.chat-input-area,.chat-input-wrapper,.chat-messages-area,.message-received,.modal-card,.modal-container,.project-modal,.finance-modal,.logout-dialog,.db-notifications,.dropdown-list,.custom-select-box,.docubiz-emoji-picker) { background:var(--db-surface)!important; color:var(--db-text)!important; border-color:var(--db-border)!important; }
+html[data-db-theme="dark"] :is(.topbar,.sidebar,.settings-subsidebar,.sidebar-logout) { background:#14243b!important; }
+html[data-db-theme="dark"] :is(h1,h2,h3,h4,.page-title,.theme-option-title,.metric-value,.project-title,.staff-name,.task-title,.event-title,.chat-name,.chat-header-title,.meta-value,.ledger-list-title,.current-month,.day-number,.cal-date,.report-metric strong,.modal-section-title,.info-group span,.report-status-label,.progress-text) { color:var(--db-text)!important; }
+html[data-db-theme="dark"] :is(.page-subtitle,.card-desc,.metric-label,.project-location,.staff-role,.task-deadline,.event-desc,.event-meta,.chat-preview,.chat-header-sub,.meta-label,.filter-label,.reminder-info p,.item-details .meta,.item-details .location,.logout-dialog p,.finance-empty,.rental-stock-notice,.inventory-product-code,.report-caption,.report-legend,.date-divider,.day-label,.table-empty,.empty-row,.form-field label,.form-group label,.finance-field label,.info-group label) { color:var(--db-muted)!important; }
+html[data-db-theme="dark"] :is(input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=range]),textarea,select,.dropdown-select-btn,.quantity-counter) { background:var(--db-raised)!important; color:var(--db-text)!important; border-color:var(--db-border)!important; }
+html[data-db-theme="dark"] input::placeholder,html[data-db-theme="dark"] textarea::placeholder {color:var(--db-muted)!important;}
+html[data-db-theme="dark"] :is(.search-btn,.search-icon-left,.table-search-icon,.input-icon-btn,.header-action-btn,.nav-arrow,.options-btn,.page-link,.tab-btn) {color:var(--db-muted)!important;}
+html[data-db-theme="dark"] :is(table,th,td,.day-box,.calendar-table-header,.calendar-grid-container,.invoice-meta-grid,.meta-box,.task-item,.chat-item,.modal-divider,.project-tabs,.chat-header,.chat-input-area) {border-color:var(--db-border)!important;}
+html[data-db-theme="dark"] :is(th,td) {color:var(--db-text)!important;}
+html[data-db-theme="dark"] :is(.row-highlight,.staff-row-highlight,.chat-item.active,.calendar-table-header,.order-table th,.day-box,.report-track,.progress-bar-bg) {background:var(--db-raised)!important;}
+html[data-db-theme="dark"] :is(.inventory-table tbody tr:hover,.staff-table tbody tr:hover,.chat-item:hover,.dropdown-item:hover) {background:#34465c!important;}
+html[data-db-theme="dark"] :is(.inventory-table tbody tr.row-selected,.staff-table tbody tr.row-selected) {background:#28555b!important;}
+html[data-db-theme="dark"] :is(.view-all,.finance-list-table a,.calendar-entry-link) {color:var(--db-accent)!important;}
+html[data-db-theme="dark"] .theme-option-box.active {border-color:var(--db-accent)!important;}
+html[data-db-theme="dark"] :is(.task-cancel-btn,.cancel-btn,.finance-cancel,.btn-modal-cancel,.form-btn.cancel) {background:var(--db-raised)!important;color:var(--db-text)!important;border-color:var(--db-border)!important;}
+html[data-db-theme="dark"] .message-sent {background:#28555b!important;color:#e2e8f0!important;}
+html[data-db-theme="dark"] :is(.invoice-header-bar,.finance-modal-head,.modal-header) {background:#25475b!important;color:#e2e8f0!important;}
+html[data-db-theme="dark"] .invoice-header-bar a {color:#e2e8f0!important;}
+html[data-db-density="compact"] :is(.content-area table th,.content-area table td) {padding-top:5px!important;padding-bottom:5px!important;}
+.db-recent-shortcut {width:100%;border:0;background:none;cursor:pointer;text-align:left;}
+html[data-db-sidebar="none"] .db-recent-shortcut {display:none!important;}
+@media(max-width:1000px){.db-recent-shortcut{display:none!important;}}
+.theme-option-box:focus-visible,.custom-select-box:focus-visible {outline:2px solid #319795;outline-offset:3px;}
+#appearanceStatus {font-size:.78rem;color:#64748b;margin:0 0 12px;min-height:1.2em;}
+html[data-db-theme="dark"] #appearanceStatus {color:var(--db-muted);}

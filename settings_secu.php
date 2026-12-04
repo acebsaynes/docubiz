@@ -21,6 +21,93 @@ $displayRole = $isAdmin ? "Admin Staff" : "User";
 function settingsEscape($value) {
     return htmlspecialchars((string)$value, ENT_QUOTES, "UTF-8");
 }
+
+// Security settings are account-specific. Never trust a user ID supplied by the browser.
+header('Cache-Control: private, no-store');
+require_once __DIR__.'/db.php';
+mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+$securityUserId = (int) $_SESSION['user_id'];
+$securityPage = basename($_SERVER['SCRIPT_NAME'] ?? 'settings_secu.php') === 'settings_security.php' ? 'settings_security.php' : 'settings_secu.php';
+function secQuery($conn, $sql, $types = '', ...$values) {
+    $stmt = $conn->prepare($sql);
+    if ($types !== '') $stmt->bind_param($types, ...$values);
+    $stmt->execute();
+    return $stmt;
+}
+function secRow($conn, $sql, $types = '', ...$values) {
+    $stmt = secQuery($conn, $sql, $types, ...$values);
+    $row = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    return $row;
+}
+function secInput($name) {
+    return is_string($_POST[$name] ?? null) ? $_POST[$name] : '';
+}
+function secFlash($type, $message, $page) {
+    $_SESSION['security_flash'] = [$type, $message];
+    header('Location: '.$page, true, 303); exit;
+}
+if (empty($_SESSION['security_csrf'])) $_SESSION['security_csrf'] = bin2hex(random_bytes(32));
+$securityCsrf = $_SESSION['security_csrf'];
+try {
+    $account = secRow($conn, 'SELECT id, full_name, email, password, role FROM users WHERE id=?', 'i', $securityUserId);
+} catch (Throwable $e) {
+    error_log('Security account load: '.$e->getMessage());
+    http_response_code(503); exit('Unable to load account security settings.');
+}
+if (!$account) { $_SESSION = []; session_destroy(); header('Location: login.php'); exit; }
+$displayName = trim($account['full_name']) ?: $account['email'];
+$avatarText = strtoupper(substr($displayName, 0, 2));
+$isAdmin = $account['role'] === 'admin';
+$displayRole = $isAdmin ? 'Admin Staff' : 'User';
+$securityReady = true;
+$recovery = ['recovery_email'=>'', 'recovery_phone'=>''];
+try {
+    $saved = secRow($conn, 'SELECT recovery_email, recovery_phone FROM user_security_preferences WHERE user_id=?', 'i', $securityUserId);
+    if ($saved) $recovery = $saved;
+} catch (Throwable $e) {
+    $securityReady = false; error_log('Security preferences load: '.$e->getMessage());
+}
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!hash_equals($securityCsrf, secInput('csrf'))) { http_response_code(403); exit('Invalid request. Refresh and try again.'); }
+    $action = secInput('security_action');
+    $transaction = false;
+    try {
+        if (!in_array($action, ['password','recovery'], true)) throw new DomainException('Unknown security action.');
+        $current = secInput('current_password');
+        if (strlen($current)>4096 || !password_verify($current, $account['password'])) throw new DomainException('Current password is incorrect.');
+        if ($action === 'password') {
+            $new = secInput('new_password'); $confirm = secInput('confirm_password');
+            if (strlen($new)<8 || strlen($new)>72 || strpos($new, "\0") !== false) throw new DomainException('Use a password of 8 to 72 bytes.');
+            if ($new !== $confirm) throw new DomainException('New passwords do not match.');
+            if (password_verify($new, $account['password'])) throw new DomainException('Choose a different new password.');
+            $hash = password_hash($new, PASSWORD_DEFAULT);
+            $conn->begin_transaction(); $transaction = true;
+            $stmt = secQuery($conn, 'UPDATE users SET password=? WHERE id=? AND BINARY password=BINARY ?', 'sis', $hash, $securityUserId, $account['password']);
+            $changed = $stmt->affected_rows; $stmt->close();
+            if ($changed !== 1) throw new DomainException('Password changed elsewhere. Please try again.');
+            // Existing password-reset migration is part of DocuBiz; invalidate unused links atomically.
+            $stmt = secQuery($conn, 'UPDATE password_resets SET used_at=UTC_TIMESTAMP() WHERE user_id=? AND used_at IS NULL', 'i', $securityUserId);
+            $stmt->close(); $conn->commit(); $transaction = false;
+            session_regenerate_id(true); $_SESSION['security_csrf'] = bin2hex(random_bytes(32));
+            secFlash('success', 'Password changed successfully.', $securityPage);
+        }
+        if (!$securityReady) throw new DomainException('Install update_security_settings.sql first.');
+        $email = trim(secInput('recovery_email')); $phone = trim(secInput('recovery_phone'));
+        if ($email !== '' && (strlen($email)>150 || !filter_var($email,FILTER_VALIDATE_EMAIL))) throw new DomainException('Enter a valid recovery email address.');
+        if ($email !== '' && strcasecmp($email, $account['email'])===0) throw new DomainException('Use a different email from your login email.');
+        if ($phone !== '' && !preg_match('/^\+?[0-9][0-9 ()-]{5,28}[0-9]$/D', $phone)) throw new DomainException('Enter a valid recovery phone number.');
+        $email = $email === '' ? null : $email; $phone = $phone === '' ? null : $phone;
+        $stmt = secQuery($conn, 'INSERT INTO user_security_preferences (user_id,recovery_email,recovery_phone) VALUES (?,?,?) ON DUPLICATE KEY UPDATE recovery_email=VALUES(recovery_email), recovery_phone=VALUES(recovery_phone)', 'iss', $securityUserId, $email, $phone);
+        $stmt->close();
+        secFlash('success','Recovery contact details saved. They are not verified or enabled for password recovery yet.', $securityPage);
+    } catch (Throwable $e) {
+        if ($transaction) $conn->rollback();
+        if (!($e instanceof DomainException)) error_log('Security update: '.$e->getMessage());
+        secFlash('error', $e instanceof DomainException ? $e->getMessage() : 'Unable to save changes. Check your database setup and try again.', $securityPage);
+    }
+}
+$securityFlash = $_SESSION['security_flash'] ?? null; unset($_SESSION['security_flash']);
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -401,7 +488,73 @@ function settingsEscape($value) {
       .content-area { flex-direction: column; }
       .settings-subsidebar { width: 100%; align-self: auto; display: flex; overflow-x: auto; }
     }
+
+   
+    .sidebar-logout {
+      margin-top: auto;
+      position: sticky;
+      bottom: 0;
+      background-color: #122b49;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      width: 100%;
+      border-left: none;
+      border-right: none;
+      border-bottom: none;
+      cursor: pointer;
+      text-align: left;
+    }
+    .logout-dialog {
+      position: fixed;
+      inset: 0;
+      margin: auto;
+      width: min(400px, calc(100% - 32px));
+      border: none;
+      border-radius: 12px;
+      padding: 25px;
+      color: #2d3748;
+      background: #ffffff;
+      box-shadow: 0 4px 15px rgba(0, 0, 0, 0.15);
+    }
+    .logout-dialog::backdrop { background: rgba(18, 43, 73, 0.45); }
+    .logout-dialog h2 { font-size: 1rem; font-weight: 600; margin-bottom: 10px; }
+    .logout-dialog p { font-size: 0.85rem; color: #718096; margin-bottom: 20px; }
+    .logout-dialog .task-form-actions { justify-content: flex-end; }
+    .logout-dialog .task-save-btn { text-decoration: none; }
+    .logout-dialog .task-form-actions {
+      display: flex;
+      gap: 8px;
+    }
+    .logout-dialog .task-save-btn,
+    .logout-dialog .task-cancel-btn {
+      padding: 7px 12px;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 0.76rem;
+    }
+    .logout-dialog .task-save-btn {
+      background: #122b49;
+      color: #ffffff;
+    }
+    .logout-dialog .task-cancel-btn {
+      background: #e2e8f0;
+      color: #2d3748;
+    }
+
+    .sidebar { display:flex; flex-direction:column; }
+    .security-feedback { padding:12px 15px; margin-bottom:15px; border-radius:8px; background:#e6fffa; color:#285e61; font-size:.82rem; }
+    .security-feedback.error { background:#fff1f2; color:#9f1239; }
+    .security-fields label { display:block; margin-top:12px; font-size:.78rem; font-weight:500; }
+    .security-fields .btn-save-top { margin-top:16px; }
+    .security-status { font-size:.73rem; color:#64748b; line-height:1.5; }
+    .security-row button:disabled, .btn-deactivate:disabled { opacity:.55; cursor:not-allowed; }
+    .security-fields .input-field-custom:focus { outline:2px solid #319795; outline-offset:1px; }
+    .security-actions { display:flex; justify-content:flex-end; gap:10px; margin-top:15px; }
+    .security-actions .btn-save-top { margin-top:0; }
+    .security-password-panel { padding-top:15px; border-top:1px solid #cbd5e1; margin-top:10px; }
   </style>
+
+   <?php if (is_file(__DIR__.'/appearance_head.php')) require __DIR__.'/appearance_head.php'; ?>
 </head>
 <body>
   <div class="app-layout">
@@ -479,6 +632,10 @@ function settingsEscape($value) {
           </a>
           <?php endif; ?>
         </nav>
+        <button type="button" class="menu-item sidebar-logout" id="sidebarLogoutButton" aria-label="Log Out" title="Log Out" aria-haspopup="dialog">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 17l5-5-5-5"></path><path d="M15 12H3"></path><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"></path></svg>
+          <span>Log Out</span>
+        </button>
       </aside>
       <main class="content-area">
         <!-- Settings Sub-sidebar Menu -->
@@ -486,7 +643,7 @@ function settingsEscape($value) {
           <a href="settings.php" class="sub-menu-item">Account</a>
           <a href="settings_notif.php" class="sub-menu-item">Notifications</a>
           <a href="settings_appearance.php" class="sub-menu-item">Appearance</a>
-          <a href="settings_security.php" class="sub-menu-item active">Security</a>
+          <a href="<?= settingsEscape($securityPage) ?>" class="sub-menu-item active">Security</a>
           <a href="settings_system.php" class="sub-menu-item">System</a>
           <a href="settings_about.php" class="sub-menu-item">About</a>
         </div>
@@ -502,11 +659,13 @@ function settingsEscape($value) {
               <p class="card-desc" style="margin-bottom: 0;">Manage security & privacy settings to protect your account.</p>
             </div>
             <div style="display: flex; gap: 10px;">
-              <button type="button" class="btn-cancel-top">Cancel</button>
-              <button type="button" class="btn-save-top">Save</button>
+              <button type="button" class="btn-cancel-top" id="securityReset">Cancel</button>
+              <button type="submit" form="recoveryForm" class="btn-save-top" <?= !$securityReady ? 'disabled' : '' ?>>Save</button>
             </div>
           </div>
 
+          <?php if ($securityFlash): ?><div role="status" class="security-feedback <?= $securityFlash[0]==='error'?'error':'' ?>"><?= settingsEscape($securityFlash[1]) ?></div><?php endif; ?>
+          <?php if (!$securityReady): ?><div role="alert" class="security-feedback error">Run update_security_settings.sql to enable recovery contact storage.</div><?php endif; ?>
           <!-- Main Grid layout for Security Content and 2FA Column -->
           <div class="security-layout-grid">
             <!-- Left Column Cards -->
@@ -519,9 +678,9 @@ function settingsEscape($value) {
                 <div class="security-row">
                   <div class="security-row-info">
                     <h4>Verify Email Address</h4>
-                    <p>Verify your email address to confirm the credentials.</p>
+                    <p><?= settingsEscape($account['email']) ?></p><p>Verification service not configured.</p>
                   </div>
-                  <button type="button" class="btn-pill-action">VERIFIED</button>
+                  <button type="button" class="btn-pill-gray" disabled title="Email ownership has not been established">Not verified</button>
                 </div>
 
                 <div class="security-row">
@@ -529,8 +688,16 @@ function settingsEscape($value) {
                     <h4>Update Password</h4>
                     <p>Change your password to update & protect your account.</p>
                   </div>
-                  <button type="button" class="btn-pill-gray">Change Password</button>
+                  <button type="button" class="btn-pill-gray" id="securityChangePassword" aria-expanded="false" aria-controls="securityPasswordForm">Change Password</button>
                 </div>
+                <form method="post" action="<?= settingsEscape($securityPage) ?>" id="securityPasswordForm" class="security-fields security-password-panel" hidden>
+                  <input type="hidden" name="csrf" value="<?= settingsEscape($securityCsrf) ?>">
+                  <input type="hidden" name="security_action" value="password">
+                  <label for="secCurrent">Current password</label><input class="input-field-custom" type="password" id="secCurrent" name="current_password" required autocomplete="current-password">
+                  <label for="secNew">New password</label><input class="input-field-custom" type="password" id="secNew" name="new_password" required minlength="8" maxlength="72" autocomplete="new-password">
+                  <label for="secConfirm">Confirm new password</label><input class="input-field-custom" type="password" id="secConfirm" name="confirm_password" required minlength="8" maxlength="72" autocomplete="new-password">
+                  <div class="security-actions"><button type="button" class="btn-cancel-top" id="securityPasswordCancel">Cancel</button><button type="submit" class="btn-save-top">Save Password</button></div>
+                </form>
               </div>
 
               <!-- Recovery Settings Card -->
@@ -538,34 +705,28 @@ function settingsEscape($value) {
                 <h3>Recovery Settings</h3>
                 <p class="card-desc">Setup recovery options to secure your account.</p>
                 
-                <div class="security-row" style="flex-direction: column; align-items: flex-start; gap: 10px;">
-                  <div style="width: 100%; display: flex; justify-content: space-between; align-items: center;">
-                    <div class="security-row-info">
-                      <h4>Recovery Email Address</h4>
-                      <p>Setup recovery email to secure your account.</p>
-                    </div>
-                    <button type="button" class="btn-pill-action">Save</button>
+                <form method="post" action="<?= settingsEscape($securityPage) ?>" id="recoveryForm" class="security-fields">
+                  <input type="hidden" name="csrf" value="<?= settingsEscape($securityCsrf) ?>">
+                  <input type="hidden" name="security_action" value="recovery">
+                  <div class="security-row" style="flex-direction:column;align-items:stretch;gap:6px;">
+                    <div class="security-row-info"><h4>Recovery Email Address</h4><p>Save an alternative email address.</p></div>
+                    <label for="secRecoveryEmail">Another Email Address</label><input id="secRecoveryEmail" name="recovery_email" type="email" maxlength="150" class="input-field-custom" value="<?= settingsEscape($recovery['recovery_email'] ?? '') ?>">
                   </div>
-                  <div style="width: 100%;">
-                    <label style="font-size: 0.72rem; color: #64748b; font-weight: 500;">Another Email Address</label>
-                    <input type="email" class="input-field-custom" value="jvlumbreras@pcu.edu.ph">
+                  <div class="security-row" style="flex-direction:column;align-items:stretch;gap:6px;">
+                    <div class="security-row-info"><h4>Recovery Phone Number</h4><p>Save a contact number.</p></div>
+                    <label for="secRecoveryPhone">Phone number</label><input id="secRecoveryPhone" name="recovery_phone" type="tel" maxlength="30" class="input-field-custom" value="<?= settingsEscape($recovery['recovery_phone'] ?? '') ?>" placeholder="+639123456789">
                   </div>
-                </div>
-
-                <div class="security-row" style="margin-top: 10px;">
-                  <div class="security-row-info">
-                    <h4>Recovery Phone Number</h4>
-                    <p>Add phone number to setup SMS recovery for your account.</p>
-                  </div>
-                  <button type="button" class="btn-pill-gray">Setup</button>
-                </div>
+                  <label for="secRecoveryPassword">Confirm your current password</label><input id="secRecoveryPassword" name="current_password" type="password" class="input-field-custom" required autocomplete="current-password">
+                  <p class="security-status" style="margin-top:8px;">Contacts are saved as unverified details only. Email/SMS verification and password recovery integration are not enabled. Clear a field and save to remove it.</p>
+                  <div class="security-actions"><button type="submit" class="btn-save-top" <?= !$securityReady?'disabled':'' ?>>Save</button></div>
+                </form>
               </div>
 
               <!-- Deactivate Account Card -->
               <div class="settings-card">
                 <h3>Deactivate Account</h3>
-                <p class="card-desc" style="margin-bottom: 14px;">This will delete your account.</p>
-                <button type="button" class="btn-deactivate">Deactivate</button>
+                <p class="card-desc" style="margin-bottom: 14px;">Account deactivation is not enabled. It requires sign-in and session enforcement to preserve linked business records.</p>
+                <button type="button" class="btn-deactivate" disabled>Deactivate</button>
               </div>
             </div>
 
@@ -578,10 +739,10 @@ function settingsEscape($value) {
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 15px; gap: 10px;">
                   <div>
                     <h4 style="font-size: 0.85rem; font-weight: 600; color: #1e293b;">Enable Authentication</h4>
-                    <p style="font-size: 0.72rem; color: #64748b; margin-top: 2px; line-height: 1.3;">Enable two-factor authentication to enhance the security.</p>
+                    <p style="font-size: 0.72rem; color: #64748b; margin-top: 2px; line-height: 1.3;">Not configured. A second-factor challenge must be enforced at sign-in before this option can be enabled.</p>
                   </div>
                   <label class="switch">
-                    <input type="checkbox" checked>
+                    <input type="checkbox" disabled aria-label="Two-factor authentication not configured">
                     <span class="slider"></span>
                   </label>
                 </div>
@@ -593,6 +754,43 @@ function settingsEscape($value) {
       </main>
     </div>
   </div>
+<script>
+(() => {
+  const trigger=document.getElementById('securityChangePassword'), password=document.getElementById('securityPasswordForm'), recovery=document.getElementById('recoveryForm');
+  function closePassword(){password.reset();password.hidden=true;trigger.setAttribute('aria-expanded','false');}
+  trigger.addEventListener('click',()=>{if(!password.hidden){closePassword();return;}password.hidden=false;trigger.setAttribute('aria-expanded','true');document.getElementById('secCurrent').focus();});
+  document.getElementById('securityPasswordCancel').addEventListener('click',()=>{closePassword();trigger.focus();});
+  document.getElementById('securityReset').addEventListener('click',()=>{recovery.reset();closePassword();});
+  password.addEventListener('submit',e=>{if(document.getElementById('secNew').value!==document.getElementById('secConfirm').value){e.preventDefault();alert('New passwords do not match.');return;}if(!confirm('Save your new password?'))e.preventDefault();});
+  recovery.addEventListener('submit',e=>{if(!confirm('Save your recovery contact details?'))e.preventDefault();});
+})();
+</script>
+  <dialog class="logout-dialog" id="logoutDialog" aria-labelledby="logoutDialogTitle" aria-describedby="logoutDialogDescription">
+    <h2 id="logoutDialogTitle">Log Out?</h2>
+    <p id="logoutDialogDescription">Are you sure you want to log out of DocuBiz?</p>
+    <div class="task-form-actions">
+      <button type="button" class="task-cancel-btn" id="stayLoggedInButton" autofocus>Stay</button>
+      <a href="logout.php" class="task-save-btn">Log Out</a>
+    </div>
+  </dialog>
+  <script>
+    (() => {
+      const dialog = document.getElementById('logoutDialog');
+      const trigger = document.getElementById('sidebarLogoutButton');
+      trigger.addEventListener('click', () => dialog.showModal());
+      document.getElementById('stayLoggedInButton').addEventListener('click', () => dialog.close());
+      dialog.addEventListener('close', () => trigger.focus());
+      dialog.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') event.stopPropagation();
+      });
+      dialog.addEventListener('click', (event) => {
+        if (event.target === dialog) {
+          const rect = dialog.getBoundingClientRect();
+          if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
+        }
+      });
+    })();
+  </script>
 <?php require __DIR__.'/notification_panel.php'; ?>
 </body>
 </html>

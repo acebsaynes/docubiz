@@ -8,6 +8,7 @@ $uid=(int)($_SESSION['user_id']??0);
 if(!$uid) ntReply(['error'=>'Please sign in.'],401);
 require __DIR__.'/db.php';
 require_once __DIR__.'/rental_stock.php';
+require_once __DIR__.'/notification_preferences.php';
 mysqli_report(MYSQLI_REPORT_ERROR|MYSQLI_REPORT_STRICT);
 function ntQuery($sql,$types='',...$args){global $conn;$s=$conn->prepare($sql);if($types)$s->bind_param($types,...$args);$s->execute();return $s;}
 function ntRows($sql,$types='',...$args){$s=ntQuery($sql,$types,...$args);$r=$s->get_result()->fetch_all(MYSQLI_ASSOC);$s->close();return $r;}
@@ -68,7 +69,9 @@ try{
  $method=$_SERVER['REQUEST_METHOD'];
  if($method!=='GET'&&$method!=='POST')ntReply(['error'=>'Method not allowed.'],405);
  if($method==='POST'&&(!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['notification_csrf'],$_POST['csrf'])))ntReply(['error'=>'Refresh the page and try again.'],403);
- $items=ntItems($uid);
+ // Apply the signed-in user's saved in-app preferences before listing or marking notifications.
+ $prefs=npLoad($conn,$uid);
+ $items=npFilterInApp(ntItems($uid),$prefs);
  if($method==='POST'){
   $action=$_POST['action']??'';
   if($action==='read'){$id=$_POST['id']??'';if(!is_string($id)||!isset($items[$id]))ntReply(['error'=>'Notification not found.'],404);$keys=[$id];}

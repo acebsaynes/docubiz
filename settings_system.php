@@ -315,6 +315,8 @@ function settingsEscape($value) {
       .settings-subsidebar { width: 100%; align-self: auto; display: flex; overflow-x: auto; }
     }
   </style>
+
+   <?php require __DIR__.'/appearance_head.php'; ?>
 </head>
 <body>
   <div class="app-layout">

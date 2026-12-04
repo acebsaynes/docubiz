@@ -500,6 +500,7 @@ function messagesEscape($value) {
 .docubiz-emoji-picker p{margin:0;font-size:12px;line-height:1.5}
 
 </style>
+<?php require __DIR__.'/appearance_head.php'; ?>
 </head>
 <body>
   <div class="app-layout">

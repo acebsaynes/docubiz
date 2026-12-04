@@ -758,6 +758,7 @@ $tabLabels = ['general'=>'General Ledger','sales'=>'Sales Ledger','purchase'=>'P
       color: #2d3748;
     }
 </style>
+<?php require __DIR__.'/appearance_head.php'; ?>
 </head>
 <body>
   <div class="app-layout">

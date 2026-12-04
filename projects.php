@@ -446,6 +446,7 @@ body{background-color:#d8dcdb;color:#333;min-height:100vh}
 </style>
 <link rel="stylesheet" href="project_modal.css?v=<?= substr(hash_file('sha256', __DIR__ . '/project_modal.css'), 0, 12) ?>">
 
+<?php require __DIR__.'/appearance_head.php'; ?>
 </head>
 
 <body>

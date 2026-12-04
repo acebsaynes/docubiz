@@ -451,6 +451,8 @@ function accountCsrf() { echo '<input type="hidden" name="csrf" value="'.setting
     .info-group span { overflow-wrap:anywhere; }
     @media(max-width:540px) { .info-grid { grid-template-columns:1fr; } .settings-card { padding:16px; } .card-title-row { gap:8px; flex-wrap:wrap; } }
   </style>
+
+   <?php require __DIR__.'/appearance_head.php'; ?>
 </head>
 <body>
   <div class="app-layout">

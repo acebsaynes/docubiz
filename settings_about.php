@@ -379,6 +379,8 @@ function settingsEscape($value) {
       .need-help-card { flex-direction: column; gap: 15px; align-items: flex-start; }
     }
   </style>
+
+   <?php require __DIR__.'/appearance_head.php'; ?>
 </head>
 <body>
   <div class="app-layout">

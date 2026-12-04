@@ -4,6 +4,32 @@ if (!isset($_SESSION["user_id"])) {
     header("Location: login.php");
     exit;
 }
+require_once __DIR__.'/db.php';
+require_once __DIR__.'/notification_preferences.php';
+$uid=(int)$_SESSION['user_id'];
+if ($uid < 1) { http_response_code(403); exit('Invalid session.'); }
+if (empty($_SESSION['np_csrf'])) $_SESSION['np_csrf']=bin2hex(random_bytes(32));
+$npError=''; $npReady=false;
+$prefs=['mode'=>'normal','channels'=>npDefaults()];
+try {
+    $prefs=npLoad($conn,$uid); $npReady=true;
+    if ($_SERVER['REQUEST_METHOD']==='POST') {
+        if (!is_string($_POST['csrf']??null) || !hash_equals($_SESSION['np_csrf'],$_POST['csrf'])) { http_response_code(403); exit('Invalid request token.'); }
+        $mode=isset($_POST['off'])?'off':(isset($_POST['email_only'])?'email':'normal');
+        $next=['mode'=>$mode,'channels'=>npDefaults()];
+        foreach ($next['channels'] as $key=>&$row) {
+            foreach ($row as $i=>&$value) $value=isset($_POST['prefs'][$key][$i])?1:0;
+            unset($value);
+        }
+        unset($row);
+        npSave($conn,$uid,$next);
+        $_SESSION['np_saved']=true;
+        header('Location: settings_notif.php'); exit;
+    }
+} catch (Throwable $e) { error_log($e->getMessage()); $npError='Unable to load or save notification preferences. Check the SQL migration and try again.'; }
+$npSaved=!empty($_SESSION['np_saved']); unset($_SESSION['np_saved']);
+function npChecked(array $prefs,string $key,int $i): string {return $prefs['channels'][$key][$i]?' checked':'';}
+
 $displayName = trim(
     $_SESSION["user_name"]
     ?? $_SESSION["full_name"]
@@ -384,7 +410,65 @@ function settingsEscape($value) {
       .content-area { flex-direction: column; }
       .settings-subsidebar { width: 100%; align-self: auto; display: flex; overflow-x: auto; }
     }
+    .sidebar { display: flex; flex-direction: column; }
+    .sidebar-logout {
+      margin-top: auto;
+      position: sticky;
+      bottom: 0;
+      background-color: #122b49;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      width: 100%;
+      border-left: none;
+      border-right: none;
+      border-bottom: none;
+      cursor: pointer;
+      text-align: left;
+    }
+    .logout-dialog {
+      position: fixed;
+      inset: 0;
+      margin: auto;
+      width: min(400px, calc(100% - 32px));
+      border: none;
+      border-radius: 12px;
+      padding: 25px;
+      color: #2d3748;
+      background: #ffffff;
+      box-shadow: 0 4px 15px rgba(0, 0, 0, 0.15);
+    }
+    .logout-dialog::backdrop { background: rgba(18, 43, 73, 0.45); }
+    .logout-dialog h2 { font-size: 1rem; font-weight: 600; margin-bottom: 10px; }
+    .logout-dialog p { font-size: 0.85rem; color: #718096; margin-bottom: 20px; }
+    .logout-dialog .task-form-actions { justify-content: flex-end; }
+    .logout-dialog .task-save-btn { text-decoration: none; }
+    .logout-dialog .task-form-actions {
+      display: flex;
+      gap: 8px;
+    }
+    .logout-dialog .task-save-btn,
+    .logout-dialog .task-cancel-btn {
+      padding: 7px 12px;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 0.76rem;
+    }
+    .logout-dialog .task-save-btn {
+      background: #122b49;
+      color: #ffffff;
+    }
+    .logout-dialog .task-cancel-btn {
+      background: #e2e8f0;
+      color: #2d3748;
+    }
+    .np-save {background:#122b49;color:#fff;border:0;border-radius:7px;padding:9px 18px;font-size:.82rem;font-weight:600;cursor:pointer;}
+    .np-save:disabled {opacity:.5;cursor:not-allowed;}
+    .np-status {font-size:.8rem;color:#475569;margin:0 0 14px;}
+    .np-footer {display:flex;justify-content:flex-end;margin-bottom:20px;}
+    .switch input:focus-visible + .slider,.custom-checkbox-item input:focus-visible {outline:2px solid #122b49;outline-offset:3px;}
+    @media(max-width:650px){.card-title-row,.notif-row{flex-wrap:wrap}.notif-options,.toggle-switch-container{gap:12px;flex-wrap:wrap}}
   </style>
+<?php require __DIR__.'/appearance_head.php'; ?>
 </head>
 <body>
   <div class="app-layout">
@@ -462,6 +546,10 @@ function settingsEscape($value) {
           </a>
           <?php endif; ?>
         </nav>
+        <button type="button" class="menu-item sidebar-logout" id="sidebarLogoutButton" aria-label="Log Out" title="Log Out" aria-haspopup="dialog">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 17l5-5-5-5"></path><path d="M15 12H3"></path><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"></path></svg>
+          <span>Log Out</span>
+        </button>
       </aside>
       <main class="content-area">
         <!-- Settings Sub-sidebar Menu -->
@@ -477,6 +565,9 @@ function settingsEscape($value) {
           <h1 class="page-title">Settings</h1>
           <p class="page-subtitle">Manage your account, preferences, and system configurations.</p>
           
+          <?php if ($npError !== ''): ?><p class="np-status" role="alert"><?= settingsEscape($npError) ?></p><?php elseif ($npSaved): ?><p class="np-status" role="status">Notification preferences saved successfully.</p><?php endif; ?>
+          <form method="post" action="settings_notif.php" id="notificationPreferences">
+          <input type="hidden" name="csrf" value="<?= settingsEscape($_SESSION['np_csrf']) ?>">
           <!-- Top Notifications Card -->
           <div class="settings-card">
             <div class="card-title-row">
@@ -485,21 +576,21 @@ function settingsEscape($value) {
                 <div class="toggle-switch-item">
                   <span>Switch off all</span>
                   <label class="switch">
-                    <input type="checkbox">
+                    <input type="checkbox" name="off" id="npOff" aria-label="Switch off all"<?= $prefs['mode']==='off'?' checked':'' ?>>
                     <span class="slider"></span>
                   </label>
                 </div>
                 <div class="toggle-switch-item">
                   <span>Email only</span>
                   <label class="switch">
-                    <input type="checkbox">
+                    <input type="checkbox" name="email_only" id="npEmail" aria-label="Email only"<?= $prefs['mode']==='email'?' checked':'' ?>>
                     <span class="slider"></span>
                   </label>
                 </div>
               </div>
             </div>
             <p class="card-desc" style="margin-bottom:0;">
-              Choose how your notifications reach you.
+              Choose how your notifications reach you. Global switches override individual preferences until switched off. Push and email preferences are saved, but delivery requires a separate service.
             </p>
           </div>
 
@@ -510,33 +601,33 @@ function settingsEscape($value) {
             <div class="notif-row">
               <span class="notif-label">Newsletters</span>
               <div class="notif-options">
-                <label class="custom-checkbox-item"><input type="checkbox"> Push</label>
-                <label class="custom-checkbox-item"><input type="checkbox"> In-app</label>
-                <label class="custom-checkbox-item"><input type="checkbox" checked> Email</label>
+                <label class="custom-checkbox-item"><input type="checkbox" name="prefs[newsletters][0]"<?= npChecked($prefs,'newsletters',0) ?>> Push</label>
+                <label class="custom-checkbox-item"><input type="checkbox" name="prefs[newsletters][1]"<?= npChecked($prefs,'newsletters',1) ?>> In-app</label>
+                <label class="custom-checkbox-item"><input type="checkbox" name="prefs[newsletters][2]"<?= npChecked($prefs,'newsletters',2) ?>> Email</label>
               </div>
             </div>
             <div class="notif-row">
               <span class="notif-label">Updates from your team</span>
               <div class="notif-options">
-                <label class="custom-checkbox-item"><input type="checkbox" checked> Push</label>
-                <label class="custom-checkbox-item"><input type="checkbox" checked> In-app</label>
-                <label class="custom-checkbox-item"><input type="checkbox"> Email</label>
+                <label class="custom-checkbox-item"><input type="checkbox" name="prefs[team_updates][0]"<?= npChecked($prefs,'team_updates',0) ?>> Push</label>
+                <label class="custom-checkbox-item"><input type="checkbox" name="prefs[team_updates][1]"<?= npChecked($prefs,'team_updates',1) ?>> In-app</label>
+                <label class="custom-checkbox-item"><input type="checkbox" name="prefs[team_updates][2]"<?= npChecked($prefs,'team_updates',2) ?>> Email</label>
               </div>
             </div>
             <div class="notif-row">
               <span class="notif-label">Invitations to connect</span>
               <div class="notif-options">
-                <label class="custom-checkbox-item"><input type="checkbox"> Push</label>
-                <label class="custom-checkbox-item"><input type="checkbox"> In-app</label>
-                <label class="custom-checkbox-item"><input type="checkbox" checked> Email</label>
+                <label class="custom-checkbox-item"><input type="checkbox" name="prefs[invitations][0]"<?= npChecked($prefs,'invitations',0) ?>> Push</label>
+                <label class="custom-checkbox-item"><input type="checkbox" name="prefs[invitations][1]"<?= npChecked($prefs,'invitations',1) ?>> In-app</label>
+                <label class="custom-checkbox-item"><input type="checkbox" name="prefs[invitations][2]"<?= npChecked($prefs,'invitations',2) ?>> Email</label>
               </div>
             </div>
             <div class="notif-row">
               <span class="notif-label">Announcements</span>
               <div class="notif-options">
-                <label class="custom-checkbox-item"><input type="checkbox" checked> Push</label>
-                <label class="custom-checkbox-item"><input type="checkbox" checked> In-app</label>
-                <label class="custom-checkbox-item"><input type="checkbox" checked> Email</label>
+                <label class="custom-checkbox-item"><input type="checkbox" name="prefs[announcements][0]"<?= npChecked($prefs,'announcements',0) ?>> Push</label>
+                <label class="custom-checkbox-item"><input type="checkbox" name="prefs[announcements][1]"<?= npChecked($prefs,'announcements',1) ?>> In-app</label>
+                <label class="custom-checkbox-item"><input type="checkbox" name="prefs[announcements][2]"<?= npChecked($prefs,'announcements',2) ?>> Email</label>
               </div>
             </div>
           </div>
@@ -548,41 +639,85 @@ function settingsEscape($value) {
             <div class="notif-row">
               <span class="notif-label">Messages</span>
               <div class="notif-options">
-                <label class="custom-checkbox-item"><input type="checkbox"> Push</label>
-                <label class="custom-checkbox-item"><input type="checkbox"> In-app</label>
-                <label class="custom-checkbox-item"><input type="checkbox" checked> Email</label>
+                <label class="custom-checkbox-item"><input type="checkbox" name="prefs[messages][0]"<?= npChecked($prefs,'messages',0) ?>> Push</label>
+                <label class="custom-checkbox-item"><input type="checkbox" name="prefs[messages][1]"<?= npChecked($prefs,'messages',1) ?>> In-app</label>
+                <label class="custom-checkbox-item"><input type="checkbox" name="prefs[messages][2]"<?= npChecked($prefs,'messages',2) ?>> Email</label>
               </div>
             </div>
             <div class="notif-row">
               <span class="notif-label">Message reminders</span>
               <div class="notif-options">
-                <label class="custom-checkbox-item"><input type="checkbox" checked> Push</label>
-                <label class="custom-checkbox-item"><input type="checkbox" checked> In-app</label>
-                <label class="custom-checkbox-item"><input type="checkbox"> Email</label>
+                <label class="custom-checkbox-item"><input type="checkbox" name="prefs[message_reminders][0]"<?= npChecked($prefs,'message_reminders',0) ?>> Push</label>
+                <label class="custom-checkbox-item"><input type="checkbox" name="prefs[message_reminders][1]"<?= npChecked($prefs,'message_reminders',1) ?>> In-app</label>
+                <label class="custom-checkbox-item"><input type="checkbox" name="prefs[message_reminders][2]"<?= npChecked($prefs,'message_reminders',2) ?>> Email</label>
               </div>
             </div>
             <div class="notif-row">
               <span class="notif-label">Group and team messages</span>
               <div class="notif-options">
-                <label class="custom-checkbox-item"><input type="checkbox"> Push</label>
-                <label class="custom-checkbox-item"><input type="checkbox"> In-app</label>
-                <label class="custom-checkbox-item"><input type="checkbox" checked> Email</label>
+                <label class="custom-checkbox-item"><input type="checkbox" name="prefs[group_messages][0]"<?= npChecked($prefs,'group_messages',0) ?>> Push</label>
+                <label class="custom-checkbox-item"><input type="checkbox" name="prefs[group_messages][1]"<?= npChecked($prefs,'group_messages',1) ?>> In-app</label>
+                <label class="custom-checkbox-item"><input type="checkbox" name="prefs[group_messages][2]"<?= npChecked($prefs,'group_messages',2) ?>> Email</label>
               </div>
             </div>
             <div class="notif-row">
               <span class="notif-label">Mentions</span>
               <div class="notif-options">
-                <label class="custom-checkbox-item"><input type="checkbox" checked> Push</label>
-                <label class="custom-checkbox-item"><input type="checkbox" checked> In-app</label>
-                <label class="custom-checkbox-item"><input type="checkbox" checked> Email</label>
+                <label class="custom-checkbox-item"><input type="checkbox" name="prefs[mentions][0]"<?= npChecked($prefs,'mentions',0) ?>> Push</label>
+                <label class="custom-checkbox-item"><input type="checkbox" name="prefs[mentions][1]"<?= npChecked($prefs,'mentions',1) ?>> In-app</label>
+                <label class="custom-checkbox-item"><input type="checkbox" name="prefs[mentions][2]"<?= npChecked($prefs,'mentions',2) ?>> Email</label>
               </div>
             </div>
           </div>
 
+          <div class="settings-card">
+            <h3>System activity</h3>
+            <p class="card-desc">Control your existing DocuBiz notification bell alerts.</p>
+            <?php foreach (['calendar'=>'Calendar updates','projects'=>'Project updates','reminders'=>'Event, project and rental reminders','tasks'=>'Task reminders','inventory'=>'Inventory alerts','shared_files'=>'Shared files','polls'=>'Polls'] as $key=>$label): ?>
+            <div class="notif-row"><span class="notif-label"><?= settingsEscape($label) ?></span><div class="notif-options">
+              <?php foreach (['Push','In-app','Email'] as $i=>$channel): ?>
+              <label class="custom-checkbox-item"><input type="checkbox" name="prefs[<?= settingsEscape($key) ?>][<?= $i ?>]"<?= npChecked($prefs,$key,$i) ?>> <?= settingsEscape($channel) ?></label>
+              <?php endforeach; ?>
+            </div></div>
+            <?php endforeach; ?>
+          </div>
+          <div class="np-footer"><button type="submit" class="np-save"<?= !$npReady?' disabled':'' ?>>Save Changes</button></div>
+          </form>
+          <script>
+          (()=>{const off=document.getElementById('npOff'), email=document.getElementById('npEmail');
+          off.addEventListener('change',()=>{if(off.checked)email.checked=false;});
+          email.addEventListener('change',()=>{if(email.checked)off.checked=false;});})();
+          </script>
         </div>
       </main>
     </div>
   </div>
+  <dialog class="logout-dialog" id="logoutDialog" aria-labelledby="logoutDialogTitle" aria-describedby="logoutDialogDescription">
+    <h2 id="logoutDialogTitle">Log Out?</h2>
+    <p id="logoutDialogDescription">Are you sure you want to log out of DocuBiz?</p>
+    <div class="task-form-actions">
+      <button type="button" class="task-cancel-btn" id="stayLoggedInButton" autofocus>Stay</button>
+      <a href="logout.php" class="task-save-btn">Log Out</a>
+    </div>
+  </dialog>
+  <script>
+    (() => {
+      const dialog = document.getElementById('logoutDialog');
+      const trigger = document.getElementById('sidebarLogoutButton');
+      trigger.addEventListener('click', () => dialog.showModal());
+      document.getElementById('stayLoggedInButton').addEventListener('click', () => dialog.close());
+      dialog.addEventListener('close', () => trigger.focus());
+      dialog.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') event.stopPropagation();
+      });
+      dialog.addEventListener('click', (event) => {
+        if (event.target === dialog) {
+          const rect = dialog.getBoundingClientRect();
+          if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
+        }
+      });
+    })();
+  </script>
 <?php require __DIR__.'/notification_panel.php'; ?>
 </body>
 </html>

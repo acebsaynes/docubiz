@@ -802,6 +802,7 @@ if (count($nameParts) >= 2) {
         @media(max-width:600px) { .report-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 
   </style>
+<?php require __DIR__.'/appearance_head.php'; ?>
 </head>
 <body>
   <div class="app-layout">
