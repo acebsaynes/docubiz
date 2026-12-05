@@ -70,7 +70,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             if ($insertStmt->execute()) {
 
-                $resetLink = 'http://localhost/docubiz/reset-password.php?token='
+                $resetLink = 'http://localhost/docubiz/docubiz/reset-password.php?token='
                     . urlencode($token);
 
                 // Send reset email.

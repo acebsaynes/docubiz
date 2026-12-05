@@ -25,7 +25,10 @@ function rsPeriod(array $p): ?array {
 function rsCalculate(array $inventory,array $mappings,array $agreements,DateTimeImmutable $now): array {
     $stock=[]; $links=[]; $unmapped=[]; $invalid=[]; $active=0; $catalog=rsCatalogNames();
     foreach($inventory as $i){$id=(int)$i['id'];$stock[$id]=['total'=>$i['quantity']===null?null:(int)$i['quantity'],'in_use'=>0,'available'=>null,'shortage'=>0];}
-    foreach($mappings as $m){$id=(int)$m['inventory_id'];$factor=(int)$m['units_per_rental'];if(isset($stock[$id],$catalog[$m['rental_name']])&&$factor>0)$links[$m['rental_name']][$id]=$factor;}
+    // The current rental catalog uses one of each linked physical component per rented unit.
+    // Ignore legacy units_per_rental values: a price or stock count entered there must
+    // never multiply the rental quantity. Rates, line totals and rental days are billing only.
+    foreach($mappings as $m){$id=(int)$m['inventory_id'];$name=$m['rental_name'];if(isset($stock[$id],$catalog[$name]))$links[$name][$id]=true;}
     foreach($agreements as $p){
         if(($p['project_type']??'')!=='Rental Service Agreement'||in_array($p['status']??'', ['Cancelled','Completed'],true))continue;
         $period=rsPeriod($p); if(!$period){$invalid[]=(int)$p['id'];continue;}
@@ -39,7 +42,7 @@ function rsCalculate(array $inventory,array $mappings,array $agreements,DateTime
             if($qty===false){$invalid[]=(int)$p['id'];continue;}
             $name=$r['name'];
             if(empty($links[$name])){$unmapped[$name]=($unmapped[$name]??0)+$qty;continue;}
-            foreach($links[$name] as $id=>$factor)$stock[$id]['in_use']+=$qty*$factor;
+            foreach($links[$name] as $id=>$_)$stock[$id]['in_use']+=$qty;
         }
     }
     foreach($stock as &$v){if($v['total']!==null){$v['available']=max(0,$v['total']-$v['in_use']);$v['shortage']=max(0,$v['in_use']-$v['total']);}}unset($v);
@@ -47,7 +50,7 @@ function rsCalculate(array $inventory,array $mappings,array $agreements,DateTime
 }
 function rsSnapshot($conn,?array $inventory=null): array {
     $inventory=$inventory??rsRows($conn,'SELECT id,quantity FROM inventory_items');
-    $links=rsRows($conn,'SELECT rental_name,inventory_id,units_per_rental FROM rental_inventory_links');
+    $links=rsRows($conn,'SELECT rental_name,inventory_id FROM rental_inventory_links');
     $projects=rsRows($conn,"SELECT id,project_type,status,start_date,due_date,event_time,rental_pullout_time,rental_items FROM projects WHERE project_type='Rental Service Agreement' AND status NOT IN ('Cancelled','Completed')");
     return rsCalculate($inventory,$links,$projects,rsNow());
 }
